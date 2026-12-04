@@ -15,7 +15,7 @@ import sys
 import textwrap
 from datetime import datetime, timezone
 
-from . import db, ideas, notify
+from . import db, ideas, notify, part_time
 from .clean import LocalSeenStore, clean, normalize_url
 from .config import ROOT, settings
 from .editor import EditorError, build_edition, build_edition_heuristic
@@ -156,9 +156,13 @@ def main() -> int:
             deadlines = db.deadlines_within(conn, notify.DEADLINE_DAYS)
             # Digest the edition as stored, so a same-day re-run reports the merged edition.
             stored = db.load_latest_edition(conn, edition.edition_date)
+            picks = [] if args.no_notify else part_time.todays_picks(edition.edition_date, conn)
         if not args.no_notify:
             digest_edition = stored[0] if stored else edition
-            sent = notify.notify(digest_edition, deadlines, saved["edition_number"])
+            sent = notify.notify(digest_edition, deadlines, saved["edition_number"], picks)
+            if sent.get("telegram") and picks:
+                with db.connect() as conn:  # only once they've really been shown
+                    db.record_part_time_shown(conn, [p.url for p in picks], edition.edition_date)
             log.info("notifications: %s", ", ".join(f"{k}={'sent' if v else 'skipped'}" for k, v in sent.items()))
             if sent.get("telegram"):
                 ideas.send_ideas(digest_edition)  # personal "Try today" ideas; best-effort

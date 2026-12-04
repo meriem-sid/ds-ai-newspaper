@@ -438,3 +438,48 @@ def test_generate_ideas_skips_without_profile(monkeypatch):
     monkeypatch.delenv("READER_PROFILE", raising=False)
     monkeypatch.setattr(ideas_mod, "PROFILE_FILE", ideas_mod.ROOT / "no-such-profile.md")
     assert ideas_mod.generate_ideas(Edition(edition_date="2026-11-23", summary_headline="h", articles=_arts(2))) == []
+
+
+# ── Part-time picks (Telegram) ──────────────────────────────────────────────
+from pipeline import part_time as pt  # noqa: E402
+
+
+def _listing(title, company, url, age_days=1, where=None, lo=None, hi=None, period=None):
+    now = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)
+    return {"title": title, "companyName": company, "applicationLink": url, "locationRestrictions": where or [],
+            "pubDate": (now - timedelta(days=age_days)).timestamp(), "minSalary": lo, "maxSalary": hi,
+            "salaryPeriod": period, "currency": "USD"}
+
+
+def test_part_time_classify_and_language_filter():
+    assert pt.classify("Junior Data Analyst", "Acme") == "data"
+    assert pt.classify("Part-Time Sales Representative - Enterprise AI", "Acme") == "ai"
+    assert pt.where_label([], "Algeria") == "Worldwide"
+    assert pt.where_label(["Algeria", "Egypt", "France", "Spain"], "Algeria") == "Algeria + 3 more countries"
+    assert pt.classify("Customer Support Associate", "Acme") == "role"
+    assert pt.classify("AI Evaluation Specialist", "Acme") == "gig"
+    assert pt.classify("Data Scientist", "Handshake") == "gig"      # known AI-training marketplace
+    assert pt.classify("iPhone Video Data Collection - Paid Task", "X") == "gig"
+    assert pt.wrong_language("Dutch AI Data Rater", ["English", "French", "Arabic"])
+    assert not pt.wrong_language("Arabic Speaking AI Rater", ["English", "French", "Arabic"])
+    assert not pt.wrong_language("Junior Data Analyst", ["English"])
+
+
+def test_part_time_pick_ranks_dedupes_and_skips_old_or_shown():
+    now = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)
+    listings = [
+        _listing("Malay AI Evaluation Specialist", "Handshake", "https://h/1"),                  # wrong language
+        _listing("AI Trainer Specialist", "Alignerr", "https://h/2"),                             # gig
+        _listing("Online English Tutor", "YiYi", "https://h/3", lo=10, hi=15, period="Hourly"),     # other role
+        _listing("Junior Data Analyst (part-time)", "Acme", "https://h/4", where=["Algeria"]),   # data/AI role
+        _listing("Python Developer", "Acme", "https://h/5"),                                     # same company → dropped
+        _listing("Junior BI Analyst", "OldCo", "https://h/6", age_days=10),                      # too old
+        _listing("Research Assistant, ML", "Lab", "https://h/7"),                                # already shown
+        _listing("Teach English", "YiYi", "https://h/3"),                                        # duplicate url
+    ]
+    picks = pt.pick(listings, shown_before={"https://h/7"}, now=now)
+    assert [p.url for p in picks] == ["https://h/4", "https://h/3", "https://h/2"]
+    assert picks[0].where == "Algeria" and picks[1].where == "Worldwide" and picks[1].pay == "$10–15/hour"
+    block = notify.build_part_time_block(picks)
+    assert block[0].startswith("<b>Part-time") and "(AI gig)" in block[3] and 'href="https://h/4"' in block[1]
+    assert notify.build_part_time_block([]) == []

@@ -183,3 +183,17 @@ jobs:
   rss:
     - { name: We Work Remotely, url: "https://weworkremotely.com/categories/remote-programming-jobs.rss" }
     - { name: We Work Remotely, url: "https://weworkremotely.com/remote-jobs.rss" }
+
+# ── Telegram only: part-time, entry-level remote jobs (pipeline/part_time.py) ──
+# From Himalayas' free API (a remote-only job board). `country` keeps only listings the
+# owner can apply to: worldwide ones plus any that name this country.
+part_time_jobs:
+  enabled: true
+  country: DZ              # ISO code
+  country_name: Algeria    # as Himalayas spells it; shortens long country lists
+  max_items: 5
+  max_age_days: 7
+  # Flexible-hours contract work counts only if the listing says part-time / flexible hours.
+  include_flexible_contracts: true
+  # Language-specific gigs (e.g. "Dutch AI Data Rater") are dropped unless the language is here.
+  languages: [English, French, Arabic]

@@ -183,5 +183,20 @@ def mark_briefed(conn: psycopg.Connection, ids: list[int], edition_date: str) ->
         conn.execute("UPDATE subscribers SET last_sent_on = %s::date WHERE id = ANY(%s)", (edition_date, ids))
 
 
+def part_time_shown_before(conn: psycopg.Connection, day: str) -> set[str]:
+    """URLs of part-time picks already shown on an earlier day."""
+    return {r[0] for r in conn.execute("SELECT url FROM part_time_shown WHERE shown_on < %s::date", (day,)).fetchall()}
+
+
+def record_part_time_shown(conn: psycopg.Connection, urls: list[str], day: str) -> None:
+    if urls:
+        with conn.transaction():
+            conn.cursor().executemany(
+                "INSERT INTO part_time_shown (url, shown_on) VALUES (%s, %s::date) ON CONFLICT (url) DO NOTHING",
+                [(u, day) for u in urls],
+            )
+        conn.execute("DELETE FROM part_time_shown WHERE shown_on < NOW() - INTERVAL '120 days'")
+
+
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)

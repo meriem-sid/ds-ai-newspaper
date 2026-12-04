@@ -98,3 +98,10 @@ CREATE TABLE IF NOT EXISTS subscribers (
 
 CREATE INDEX IF NOT EXISTS idx_subscribers_active ON subscribers (status) WHERE status = 'active';
 CREATE INDEX IF NOT EXISTS idx_subscribers_signup ON subscribers (signup_ip_hash, confirm_sent_at);
+
+-- Part-time job picks already shown in the owner's Telegram digest, so a listing is
+-- never repeated on a later day (a same-day re-run may show the same picks again).
+CREATE TABLE IF NOT EXISTS part_time_shown (
+    url      TEXT PRIMARY KEY,
+    shown_on DATE NOT NULL
+);

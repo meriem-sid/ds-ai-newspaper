@@ -19,10 +19,14 @@ import sys
 import time
 import uuid
 from datetime import date, datetime, timezone
+from typing import TYPE_CHECKING
 
 import httpx
 
 from .models import Article, Edition
+
+if TYPE_CHECKING:
+    from .part_time import PartTimeJob
 
 log = logging.getLogger("notify")
 
@@ -43,7 +47,23 @@ def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
 
 
-def build_digest(edition: Edition, deadlines: list[Article], web_url: str | None, edition_number: int | None = None) -> str:
+def build_part_time_block(jobs: "list[PartTimeJob]") -> list[str]:
+    """Digest lines for the part-time picks (empty when there are none)."""
+    if not jobs:
+        return []
+    lines = ["<b>Part-time · remote · entry level</b>"]
+    for j in jobs:
+        bits = [_e(j.company)] if j.company else []
+        bits.append(_e(j.where))
+        if j.pay:
+            bits.append(_e(j.pay))
+        tag = " <i>(AI gig)</i>" if j.kind == "gig" else ""
+        lines.append(f"• {_link(j.url, _clip(j.title, 80))}{tag} — {' · '.join(bits)}")
+    return lines
+
+
+def build_digest(edition: Edition, deadlines: list[Article], web_url: str | None, edition_number: int | None = None,
+                 part_time: "list[PartTimeJob] | None" = None) -> str:
     """Telegram-flavoured HTML (also used as the email body)."""
     d = date.fromisoformat(edition.edition_date)
     today = datetime.now(timezone.utc).date()
@@ -65,6 +85,10 @@ def build_digest(edition: Edition, deadlines: list[Article], web_url: str | None
             left = (date.fromisoformat(a.deadline) - today).days
             when = "today" if left == 0 else "tomorrow" if left == 1 else f"in {left} days"
             lines.append(f"• {_link(a.url, a.title)} — <b>{when}</b> ({date.fromisoformat(a.deadline).strftime('%d %b')})")
+
+    block = build_part_time_block(part_time or [])
+    if block:
+        lines += ["", *block]
 
     counts = {c: sum(a.category == c for a in edition.articles) for c in ("research", "resource", "hackathon", "job", "webinar")}
     labels = {"research": ("research", "research"), "resource": ("tool", "tools"), "hackathon": ("hackathon", "hackathons"),
@@ -101,9 +125,10 @@ def send_telegram(text: str) -> bool:
         return False
 
 
-def notify(edition: Edition, deadlines: list[Article], edition_number: int | None = None) -> dict[str, bool]:
+def notify(edition: Edition, deadlines: list[Article], edition_number: int | None = None,
+           part_time: "list[PartTimeJob] | None" = None) -> dict[str, bool]:
     """Telegram digest (to the owner). Subscriber emails go through send_briefings()."""
-    text = build_digest(edition, deadlines, os.getenv("WEB_APP_URL"), edition_number)
+    text = build_digest(edition, deadlines, os.getenv("WEB_APP_URL"), edition_number, part_time)
     return {"telegram": send_telegram(text)}
 
 
@@ -266,7 +291,7 @@ def send_briefings(recipients: list[tuple[int, str, str]], edition: Edition, dea
 
 def main() -> int:
     from . import config  # noqa: F401  (loads .env + logging)
-    from . import db
+    from . import db, part_time
 
     parser = argparse.ArgumentParser(description="Send (or preview) the digest for the latest saved edition.")
     group = parser.add_mutually_exclusive_group(required=True)
@@ -285,9 +310,10 @@ def main() -> int:
             return 1
         edition, number = latest
         deadlines = db.deadlines_within(conn, DEADLINE_DAYS)
+        picks = [] if args.briefing else part_time.todays_picks(edition.edition_date, conn)
 
     if args.preview:
-        print(build_digest(edition, deadlines, os.getenv("WEB_APP_URL"), number))
+        print(build_digest(edition, deadlines, os.getenv("WEB_APP_URL"), number, picks))
         return 0
     if args.briefing:
         if not email_configured():
@@ -303,7 +329,7 @@ def main() -> int:
         with db.connect() as conn:
             db.mark_briefed(conn, sent, edition.edition_date)
         return 0 if sent else 1
-    result = notify(edition, deadlines, number)
+    result = notify(edition, deadlines, number, picks)
     return 0 if any(result.values()) else 1
 
 
