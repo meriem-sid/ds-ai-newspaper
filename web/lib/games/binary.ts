@@ -78,6 +78,50 @@ export function countBinarySolutions(grid: BinaryGrid, n = BINARY_SIZE, limit = 
   return search(grid, n, limit).count;
 }
 
+/** Every valid complete line of length n: n/2 zeros and ones, never three alike in a row. */
+function validLines(n: number): number[][] {
+  const out: number[][] = [];
+  for (let m = 0; m < 1 << n; m++) {
+    const a = Array.from({ length: n }, (_, k) => (m >> k) & 1);
+    if (a.filter(Boolean).length === n / 2 && !lineBroken(a, n)) out.push(a);
+  }
+  return out;
+}
+
+/**
+ * Solve the way a person does, with no guessing: look at one row or column at a time and
+ * fill any cell that has the same value in every way of completing that line (this covers
+ * the usual tricks: 00 → 1 next to it, 0_0 → 1 between, four 0s → the rest are 1s).
+ * True if that alone completes the grid. Rule 3 (no duplicate lines) is never needed.
+ */
+export function binarySolvableByLogic(grid: BinaryGrid, n = BINARY_SIZE): boolean {
+  const g = grid.slice();
+  const lines = validLines(n);
+  for (let progress = true; progress; ) {
+    progress = false;
+    for (let idx = 0; idx < n; idx++) {
+      for (const isRow of [true, false]) {
+        const cells = line(g, n, idx, isRow);
+        if (!cells.includes(-1)) continue;
+        const fits = lines.filter((a) => a.every((v, k) => cells[k] === -1 || cells[k] === v));
+        if (fits.length === 0) return false;
+        for (let k = 0; k < n; k++) {
+          if (cells[k] === -1 && fits.every((a) => a[k] === fits[0][k])) {
+            g[isRow ? idx * n + k : k * n + idx] = fits[0][k];
+            progress = true;
+          }
+        }
+      }
+    }
+  }
+  return !g.includes(-1);
+}
+
+/**
+ * The daily puzzle: a random valid grid, then cells removed in random order down to `givens`,
+ * keeping a removal only if the grid can still be finished by logic alone
+ * (binarySolvableByLogic). That also guarantees exactly one solution.
+ */
 export function generateBinary(seed: string, n = BINARY_SIZE, givens = 22): { puzzle: BinaryGrid; solution: BinaryGrid } {
   const rand = seededRandom(seed);
   const solution = search(new Array(n * n).fill(-1), n, 1, rand).first!;
@@ -87,7 +131,7 @@ export function generateBinary(seed: string, n = BINARY_SIZE, givens = 22): { pu
     if (filled <= givens) break;
     const keep = puzzle[i];
     puzzle[i] = -1;
-    if (countBinarySolutions(puzzle, n, 2) === 1) filled--;
+    if (binarySolvableByLogic(puzzle, n)) filled--;
     else puzzle[i] = keep;
   }
   return { puzzle, solution };

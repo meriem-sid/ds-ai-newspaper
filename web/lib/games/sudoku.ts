@@ -71,9 +71,59 @@ export function countSolutions(grid: SudokuGrid, limit = 2): number {
   return search(grid, limit).count;
 }
 
+const UNITS: number[][] = [];
+for (let i = 0; i < 9; i++) {
+  UNITS.push(
+    [...Array(9).keys()].map((k) => i * 9 + k), // row
+    [...Array(9).keys()].map((k) => k * 9 + i), // column
+    [...Array(9).keys()].map((k) => (Math.floor(i / 3) * 3 + Math.floor(k / 3)) * 9 + (i % 3) * 3 + (k % 3)), // box
+  );
+}
+
 /**
- * The daily puzzle: a random complete grid, then cells removed in random order
- * while the puzzle keeps exactly one solution, down to `clues` givens.
+ * Solve the way a person does, with no guessing: repeatedly fill a cell where only one digit
+ * fits ("naked single"), or the one place left for a digit in a row, column or box ("hidden
+ * single"). True if that alone completes the grid.
+ */
+export function solvableByLogic(grid: SudokuGrid): boolean {
+  const g = grid.slice();
+  const cand = (i: number) => {
+    let used = 0;
+    const r = Math.floor(i / 9), c = i % 9, b = box(i);
+    for (let k = 0; k < 81; k++) {
+      if (g[k] && (Math.floor(k / 9) === r || k % 9 === c || box(k) === b)) used |= 1 << g[k];
+    }
+    return ALL & ~used;
+  };
+  for (let progress = true; progress; ) {
+    progress = false;
+    for (let i = 0; i < 81; i++) {
+      if (g[i]) continue;
+      const m = cand(i);
+      if (m === 0) return false;
+      if (popcount(m) === 1) {
+        g[i] = 31 - Math.clz32(m);
+        progress = true;
+      }
+    }
+    for (const unit of UNITS) {
+      for (let d = 1; d <= 9; d++) {
+        if (unit.some((i) => g[i] === d)) continue;
+        const spots = unit.filter((i) => !g[i] && cand(i) & (1 << d));
+        if (spots.length === 1) {
+          g[spots[0]] = d;
+          progress = true;
+        }
+      }
+    }
+  }
+  return g.every(Boolean);
+}
+
+/**
+ * The daily puzzle: a random complete grid, then cells removed in random order down to
+ * `clues` givens, keeping a removal only if the grid can still be finished by logic alone
+ * (solvableByLogic). That also guarantees exactly one solution, and no guessing is needed.
  */
 export function generateSudoku(seed: string, clues = 30): { puzzle: SudokuGrid; solution: SudokuGrid } {
   const rand = seededRandom(seed);
@@ -84,8 +134,8 @@ export function generateSudoku(seed: string, clues = 30): { puzzle: SudokuGrid; 
     if (filled <= clues) break;
     const keep = puzzle[i];
     puzzle[i] = 0;
-    if (countSolutions(puzzle, 2) === 1) filled--;
-    else puzzle[i] = keep; // removing it would allow a second solution
+    if (solvableByLogic(puzzle)) filled--;
+    else puzzle[i] = keep; // removing it would force guessing (or allow a second solution)
   }
   return { puzzle, solution };
 }
