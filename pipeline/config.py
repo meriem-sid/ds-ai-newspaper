@@ -11,7 +11,30 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
-SOURCES: dict = yaml.safe_load((Path(__file__).parent / "sources.yaml").read_text(encoding="utf-8"))
+# Each desk is a separate paper on the same site, with its own sources, editor rules,
+# editions and seen-history. "ds" (Data Science & AI) is the default and the only one
+# that sends Telegram / email.
+DESKS = {"ds": "sources.yaml", "security": "sources_security.yaml"}
+DESK = "ds"
+
+
+def _load_sources(desk: str) -> dict:
+    return yaml.safe_load((Path(__file__).parent / DESKS[desk]).read_text(encoding="utf-8"))
+
+
+SOURCES: dict = _load_sources(DESK)
+
+
+def use_desk(desk: str) -> None:
+    """Switch the whole pipeline to `desk`. SOURCES is updated in place, so every module's
+    `from .config import SOURCES` sees it; read the desk itself as `config.DESK`."""
+    global DESK
+    if desk not in DESKS:
+        raise ValueError(f"unknown desk {desk!r}; choose from {', '.join(DESKS)}")
+    new = _load_sources(desk)
+    SOURCES.clear()
+    SOURCES.update(new)
+    DESK = desk
 
 
 class Settings:

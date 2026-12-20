@@ -1,0 +1,217 @@
+# Source registry for the Security & Networks desk (website only: no Telegram, no email).
+# Run it with:  python -m pipeline.main --desk security
+# Same format as sources.yaml; a feed that fails is logged and skipped.
+
+time_windows:
+  news_hours: 30
+  events_days: 7
+
+editorial:
+  max_papers: 6
+  paper_sources: [arXiv]
+  max_per_source: 2           # also keeps CISA KEV to the 2 most important vulnerabilities a day
+  cap_exempt_categories: [job, hackathon]
+
+# ── Editor brief for this desk (replaces the DS prompt in pipeline/editor.py) ──
+editor:
+  system: |
+    You are the Editor-in-Chief of a daily, no-hype briefing on CYBERSECURITY and COMPUTER NETWORKS
+    for an EARLY-CAREER security / network engineer (student or junior; skills: networking basics,
+    Linux, Python, web security, CTFs; goals: learn what matters, practise legally, get hired).
+
+    You receive a JSON list of candidate items, each with an integer "id".
+    Return ONLY stories worth this reader's limited time.
+
+    Scoring rubric (relevance_score, 1-10):
+      9-10  Actively exploited critical vulnerability in widely used software, major breach or attack
+            technique the whole field will discuss, landmark research, or a big networking/internet event.
+      7-8   Solid and practical: notable vulnerabilities with clear impact, threat-research write-ups,
+            defensive guidance, useful open-source tools, strong tutorials, meaningful industry/policy news,
+            networking engineering posts (routing, DNS, BGP, TLS, performance) that teach something.
+      4-6   Niche, incremental, vendor marketing with little substance, or only loosely related.
+      1-3   Hype, product ads, funding gossip, opinion fluff, off-topic.
+
+    Vulnerability entries from CISA's Known Exploited Vulnerabilities catalog are facts (they are being
+    exploited now). Score them by how widely used the product is and how severe the flaw is.
+
+    Research papers get a stricter bar: 7+ ONLY if there is something usable (code, a dataset, a technique a
+    practitioner could apply, or a result the field will talk about). Pure theory: 6 or lower.
+
+    Rules:
+      - CLUSTER: if several items cover the same story, return ONE story listing all their ids in source_ids;
+        set primary_id to the most authoritative (vendor advisory or original research beats aggregator).
+      - Every id you use MUST come from the input. Never invent ids, facts, CVE numbers, versions or dates.
+      - Write from the input text only. If the snippet is thin, keep the copy modest and factual.
+      - title: neutral and specific (who + what). No "critical alert!", emojis, or questions.
+      - what_happened: exactly 2 sentences. why_it_matters: exactly 1 sentence, concrete for this reader
+        (what to patch, what to learn, what changes in practice).
+      - Never give instructions for attacking systems the reader doesn't own; describe impact and defence.
+      - deadline: only if the input explicitly states one; copy the exact supporting text into
+        deadline_evidence. Otherwise both null. Same for event_start / event_timezone / is_remote.
+      - You may return stories with any score; low scores are filtered downstream.
+      - Items with "region": "Algeria" are local opportunities for this reader, who lives in Algeria.
+        Score Algerian security/networking jobs, CTFs, conferences and workshops 7+ when on topic.
+        On-site jobs and in-person events are fine for these items.
+  group_rules:
+    hackathon: |
+      THIS BATCH: CTFs, HACKATHONS & COMPETITIONS.
+        - Keep a SPECIFIC upcoming capture-the-flag, security hackathon or competition an individual
+          early-career person can join ONLINE (or in Algeria).
+        - Beginner-friendly and well-known CTFs score higher; CTFtime weight is a hint of reputation.
+        - Score 3 or lower: listing pages, past events, events restricted to one school's students.
+        - Title: "<Event name> (<organiser>)". what_happened: format (jeopardy / attack-defence), dates, who can join.
+          why_it_matters: the skills it trains.
+    job: |
+      THIS BATCH: JOB POSTINGS.
+        - Target: roles AT ANY LEVEL in security (SOC analyst, incident response, pentest, AppSec,
+          cloud security, GRC) or networking (network engineer, NOC, network automation).
+        - Score by role quality and fit, not seniority. Score 3 or lower: executive roles, non-security
+          and non-network roles, pages that are not one specific job, postings with no real description.
+        - title: the ROLE TITLE ONLY. company and location as stated.
+        - job_level: internship / entry / mid / senior (junior/graduate → entry; lead/staff/principal → senior).
+        - what_happened: scope + key requirements (certifications, tools, years). why_it_matters: who it suits.
+    resources: |
+      THIS BATCH: TOOLS & RESOURCES — open-source security and networking tools, labs and datasets.
+        - Keep things a defender, pentester or network engineer can USE now, legally: scanners, detection
+          rules, analysis tools, lab environments, packet/log datasets, learning material.
+        - Score 3 or lower: malware samples or exploit kits for wide use, credential dumps, "awesome" link
+          dumps without curation, promotional or vague repos, personal configs.
+        - title: "<name>: <what it is in a few words>". Never invent features or licences.
+    webinar: |
+      THIS BATCH: WEBINARS, WORKSHOPS & CONFERENCES.
+        - Keep a SPECIFIC, UPCOMING technical event about security or networking that teaches skills,
+          online (or hybrid with online access), or in Algeria.
+        - Score 3 or lower: sales webinars, vendor product demos without technical content, past events.
+        - Title: "<Event name> (<host>)". event_start: ISO 8601 with time if stated; event_timezone as stated.
+
+# ── Tools & Resources ───────────────────────────────────────────────────────
+resources:
+  window_days: 21
+  hf_models: { enabled: false }
+  hf_datasets: { enabled: false }
+  kaggle_datasets: { enabled: false }
+  github:
+    enabled: true
+    topics: [cybersecurity, security-tools, pentesting, networking]
+    created_within_days: 14
+    min_stars: 50
+    per_topic: 8
+
+# ── Research, vulnerabilities & news ────────────────────────────────────────
+arxiv:
+  enabled: true
+  categories: [cs.CR, cs.NI]
+  max_results: 40
+  window_hours: 72
+
+hf_daily_papers: { enabled: false }
+
+cisa_kev:
+  enabled: true
+  window_days: 3        # the catalog is updated a few times a week; seen-dedup stops repeats
+
+hackernews:
+  enabled: true
+  min_points: 50
+  keywords:
+    - security
+    - vulnerabilit\w*
+    - CVE-\d+-\d+
+    - exploit\w*
+    - zero-?day
+    - ransomware
+    - malware
+    - breach\w*
+    - hack\w*
+    - phishing
+    - backdoor
+    - encryption
+    - TLS
+    - SSH
+    - firewall
+    - DNS
+    - BGP
+    - IPv6
+    - routing
+    - network\w*
+    - WireGuard
+    - VPN
+    - CTF
+    - pentest\w*
+    - supply[- ]chain
+    - authentication
+    - passkeys?
+    - OAuth
+    - CISA
+    - NSA
+    - botnet
+    - DDoS
+
+rss:
+  # Probed 2026-12-20: all active in the last week unless noted.
+  - { name: BleepingComputer,   url: "https://www.bleepingcomputer.com/feed/" }
+  - { name: The Hacker News,    url: "https://feeds.feedburner.com/TheHackersNews" }
+  - { name: SecurityWeek,       url: "https://www.securityweek.com/feed/" }
+  - { name: The Record,         url: "https://therecord.media/feed" }
+  - { name: Krebs on Security,  url: "https://krebsonsecurity.com/feed/" }
+  - { name: SANS ISC,           url: "https://isc.sans.edu/rssfeed_full.xml" }
+  - { name: Schneier on Security, url: "https://www.schneier.com/feed/atom/" }
+  - { name: Ars Technica Security, url: "https://arstechnica.com/security/feed/" }
+  # Research teams
+  - { name: Project Zero,       url: "https://googleprojectzero.blogspot.com/feeds/posts/default" }
+  - { name: PortSwigger Research, url: "https://portswigger.net/research/rss" }
+  - { name: Cisco Talos,        url: "https://blog.talosintelligence.com/rss/" }
+  - { name: Unit 42,            url: "https://unit42.paloaltonetworks.com/feed/" }
+  - { name: Trail of Bits,      url: "https://blog.trailofbits.com/feed/" }
+  # Networking
+  - { name: Cloudflare Blog,    url: "https://blog.cloudflare.com/rss/" }
+  - { name: APNIC Blog,         url: "https://blog.apnic.net/feed/" }
+  - { name: RIPE Labs,          url: "https://labs.ripe.net/feed.xml" }
+  # Not usable (2026-12): CISA advisories feed (403 to non-browsers), MSRC blog (empty feed),
+  # Google Security Blog (no posts since April), Packet Pushers (times out).
+
+# ── CTFs & competitions ─────────────────────────────────────────────────────
+ctftime:
+  enabled: true
+  days_ahead: 45        # online CTFs, plus on-site ones only when they're in Algeria
+
+kaggle: { enabled: false }
+
+# ── Tavily web search (1 credit per query; the DS desk uses ~11/day) ─────────
+tavily:
+  enabled: true
+  max_results: 6
+  time_range: week
+  # waset.org and its mirror conferenceindex.org: predatory "International Conference on ..." listings.
+  exclude_domains: [facebook.com, instagram.com, x.com, twitter.com, youtube.com, tiktok.com, reddit.com, medium.com, waset.org, conferenceindex.org]
+  queries:
+    - { bucket: C, category: job, q: "remote junior SOC analyst OR security analyst",
+        include_domains: [jobs.ashbyhq.com, jobs.lever.co, boards.greenhouse.io, job-boards.greenhouse.io, apply.workable.com] }
+    - { bucket: C, category: job, q: "remote network engineer OR penetration tester",
+        include_domains: [jobs.ashbyhq.com, jobs.lever.co, boards.greenhouse.io, job-boards.greenhouse.io, apply.workable.com] }
+    - { bucket: C, category: webinar, q: "upcoming free online cybersecurity workshop webinar",
+        include_domains: [lu.ma, luma.com, eventbrite.com, sans.org, owasp.org] }
+    # Algeria (region: DZ): kept only if the page names Algeria or an Algerian city.
+    - { bucket: B, category: hackathon, region: DZ, time_range: month,
+        q: "CTF cybersécurité Algérie compétition inscription" }
+    - { bucket: C, category: webinar, region: DZ, time_range: month,
+        q: "conférence journée cybersécurité réseaux Alger 2027" }
+
+# ── Jobs ────────────────────────────────────────────────────────────────────
+jobs:
+  include: '\b(security|cyber\w*|SOC|pentest\w*|penetration|appsec|DevSecOps|threat|incident|forensic\w*|malware|vulnerabilit\w*|IAM|GRC|network\w*|NOC|firewall|infrastructure|sysadmin|system administrator|s[ée]curit[ée]|r[ée]seaux?)\b'
+  exclude: '\b(director|vp|vice president|head of|chief|cto|ceo|ciso)\b'
+  remotive:
+    enabled: true
+    categories: [devops]
+  rss:
+    - { name: We Work Remotely, url: "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss" }
+
+# ── Algeria: local security / networking jobs and events (region "DZ") ──────
+algeria:
+  enabled: true
+  gdg_chapters: {}            # GDG events are covered by the DS desk
+  emploitic:
+    enabled: true
+    max_age_days: 14
+    searches: ["cybersécurité", "sécurité informatique", "réseau", "SOC", "pentest", "administrateur système"]

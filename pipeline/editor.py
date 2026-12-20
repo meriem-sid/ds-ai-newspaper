@@ -81,6 +81,16 @@ _LEVEL_ALIASES = {
 def normalize_job_level(value: str | None) -> str | None:
     return _LEVEL_ALIASES.get((value or "").strip().lower().rstrip("."))
 
+def desk_system_prompt() -> str:
+    """The desk's editor brief (sources_<desk>.yaml → editor.system); DS uses SYSTEM_PROMPT."""
+    return (SOURCES.get("editor") or {}).get("system") or SYSTEM_PROMPT
+
+
+def desk_group_rule(group: str) -> str:
+    rules = (SOURCES.get("editor") or {}).get("group_rules") or {}
+    return ("\n" + rules[group]) if group in rules else GROUP_RULES.get(group, "")
+
+
 # Appended to SYSTEM_PROMPT for each editorial group (see editorial_groups()).
 GROUP_RULES = {
     "hackathon": """
@@ -569,7 +579,7 @@ def edit_items(items: list[RawItem], today: date | None = None) -> tuple[list[Ar
     stats = {"llm_calls": 0, "llm_failed_batches": 0, "stories_returned": 0, "stories_unverified": 0, "below_threshold": 0}
 
     for bucket, bucket_items in editorial_groups(items):  # bucket = group label: news/papers/hackathon/job/webinar
-        system = f"Today's date is {today.isoformat()}.\n\n" + SYSTEM_PROMPT + GROUP_RULES.get(bucket, "")
+        system = f"Today's date is {today.isoformat()}.\n\n" + desk_system_prompt() + desk_group_rule(bucket)
         size = settings.llm_batch_size
         for start in range(0, len(bucket_items), size):
             # Global ids (offset by `start`) keep log messages traceable across batches.

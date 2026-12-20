@@ -525,3 +525,24 @@ def test_verify_keeps_algerian_onsite_job():
     out = verify_story(story(is_remote=False, job_level="senior", company="Other"), {0: job}, TODAY)
     assert out is not None and out.is_remote is False and out.company == "Acme" and out.job_level == "entry"
     assert out.location == "Hydra, Alger, Algeria"
+
+
+# ── Desks ───────────────────────────────────────────────────────────────────
+from pipeline import config as cfg_mod  # noqa: E402
+from pipeline import editor as ed_mod  # noqa: E402
+
+
+def test_use_desk_swaps_sources_in_place_and_editor_brief():
+    from pipeline.config import SOURCES  # the same dict object every module imported
+    try:
+        cfg_mod.use_desk("security")
+        assert cfg_mod.DESK == "security"
+        assert SOURCES["arxiv"]["categories"] == ["cs.CR", "cs.NI"] and SOURCES["ctftime"]["enabled"]
+        assert "CYBERSECURITY" in ed_mod.desk_system_prompt()
+        assert "CTF" in ed_mod.desk_group_rule("hackathon")
+        assert ed_mod.desk_group_rule("papers") == ""   # no rule for that group: nothing appended
+    finally:
+        cfg_mod.use_desk("ds")
+    assert cfg_mod.DESK == "ds" and "cs.CR" not in SOURCES["arxiv"]["categories"]
+    assert ed_mod.desk_system_prompt() == ed_mod.SYSTEM_PROMPT
+    assert ed_mod.desk_group_rule("job") == ed_mod.GROUP_RULES["job"]

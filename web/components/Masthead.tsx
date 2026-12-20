@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Edition, EditionNav } from "@/lib/data";
+import { DESKS, deskEdition, deskHome, type DeskKey } from "@/lib/desks";
 import { longDate } from "@/lib/format";
 import EditionPicker from "./EditionPicker";
 
@@ -10,12 +11,14 @@ export type IndexEntry = { id: string; label: string; count: number };
  * a dateline between rules, the day's banner headline, and an "Inside today" index.
  */
 export default function Masthead({
+  desk = "ds",
   edition,
   nav,
   index,
   storyCount,
   closingSoon,
 }: {
+  desk?: DeskKey;
   edition: Edition;
   nav: EditionNav;
   index: IndexEntry[];
@@ -25,6 +28,7 @@ export default function Masthead({
   const idx = nav.dates.indexOf(edition.edition_date); // dates are newest-first
   const newer = idx > 0 ? nav.dates[idx - 1] : null;
   const older = idx >= 0 && idx < nav.dates.length - 1 ? nav.dates[idx + 1] : null;
+  const D = DESKS[desk];
 
   return (
     <header className="pt-5 sm:pt-7">
@@ -34,10 +38,10 @@ export default function Masthead({
           Vol. I · No. {edition.number}
         </p>
         <div className="flex items-center gap-1">
-          <EditionArrow href={older ? `/edition/${older}` : null} label="Previous edition" dir="prev" />
-          <EditionArrow href={newer ? (newer === nav.last ? "/" : `/edition/${newer}`) : null} label="Next edition" dir="next" />
+          <EditionArrow href={older ? deskEdition(desk, older) : null} label="Previous edition" dir="prev" />
+          <EditionArrow href={newer ? (newer === nav.last ? deskHome(desk) : deskEdition(desk, newer)) : null} label="Next edition" dir="next" />
           <span aria-hidden className="mx-2 h-4 w-px bg-rule" />
-          <EditionPicker value={edition.edition_date} min={nav.first} max={nav.last} />
+          <EditionPicker value={edition.edition_date} min={nav.first} max={nav.last} basePath={D.base} />
         </div>
       </div>
 
@@ -57,9 +61,9 @@ export default function Masthead({
         </Ear>
         <div className="text-center">
           <h1 className="font-headline text-balance text-[2.3rem] leading-[1.02] tracking-[-0.02em] sm:text-[3.5rem] lg:text-[4.1rem]">
-            The Data Science &amp; AI Newspaper
+            {D.title}
           </h1>
-          <p className="nameplate-sub mt-2 font-sans text-[0.78rem] uppercase tracking-[0.14em]">High signal · Zero hype</p>
+          <p className="nameplate-sub mt-2 font-sans text-[0.78rem] uppercase tracking-[0.14em]">{D.tagline}</p>
         </div>
         <Ear className="hidden lg:block">
           <span className="block font-semibold uppercase tracking-[0.1em]">Daily puzzles</span>
@@ -78,8 +82,8 @@ export default function Masthead({
       {/* Dateline between rules */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 border-b-4 border-double border-rule-strong py-1.5 font-sans text-[0.72rem] uppercase tracking-[0.14em] text-muted">
         <span className="text-text">{longDate(edition.edition_date)}</span>
-        <span className="hidden sm:inline">Research · Releases · Hackathons · Jobs · Events</span>
-        <span>Daily at 06:00 UTC</span>
+        <span className="hidden sm:inline">{D.dateline}</span>
+        <span>Every morning</span>
       </div>
 
       {/* Banner headline for the day */}

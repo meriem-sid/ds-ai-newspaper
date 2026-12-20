@@ -107,3 +107,22 @@ CREATE TABLE IF NOT EXISTS part_time_shown (
     url      TEXT PRIMARY KEY,
     shown_on DATE NOT NULL
 );
+
+-- Desks: each desk ("ds" = Data Science & AI, "security" = Security & Networks) is its own
+-- paper with its own editions and seen-history. Existing rows belong to "ds".
+ALTER TABLE editions   ADD COLUMN IF NOT EXISTS desk VARCHAR(20) NOT NULL DEFAULT 'ds';
+ALTER TABLE seen_items ADD COLUMN IF NOT EXISTS desk VARCHAR(20) NOT NULL DEFAULT 'ds';
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'editions_edition_date_key') THEN
+        ALTER TABLE editions DROP CONSTRAINT editions_edition_date_key;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'editions_desk_date_key') THEN
+        ALTER TABLE editions ADD CONSTRAINT editions_desk_date_key UNIQUE (desk, edition_date);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'seen_items_pkey' AND cardinality(conkey) = 1) THEN
+        ALTER TABLE seen_items DROP CONSTRAINT seen_items_pkey;
+        ALTER TABLE seen_items ADD CONSTRAINT seen_items_pkey PRIMARY KEY (desk, url);
+    END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_editions_desk_date ON editions (desk, edition_date DESC);

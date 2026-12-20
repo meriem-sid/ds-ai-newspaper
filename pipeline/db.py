@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import psycopg
 
 from .clean import SEEN_DAYS, normalize_title, normalize_url
+from . import config
 from .config import ROOT
 from .models import Article, Edition, RawItem
 
@@ -45,11 +46,14 @@ class PgSeenStore:
 
     def load(self, days: int = SEEN_DAYS) -> tuple[set[str], list[str]]:
         rows = self.conn.execute(
-            "SELECT url, title_norm FROM seen_items WHERE seen_at > NOW() - make_interval(days => %s)", (days,)
+            "SELECT url, title_norm FROM seen_items WHERE desk = %s AND seen_at > NOW() - make_interval(days => %s)",
+            (config.DESK, days),
         ).fetchall()
         # Articles count as seen too (covers editions saved before seen_items existed).
         art = self.conn.execute(
-            "SELECT url, title FROM articles WHERE created_at > NOW() - make_interval(days => %s)", (days,)
+            """SELECT a.url, a.title FROM articles a JOIN editions e ON e.id = a.edition_id
+               WHERE e.desk = %s AND a.created_at > NOW() - make_interval(days => %s)""",
+            (config.DESK, days),
         ).fetchall()
         urls = {u for u, _ in rows} | {normalize_url(u) for u, _ in art}
         titles = [t for _, t in rows] + [normalize_title(t) for _, t in art]
@@ -60,11 +64,11 @@ class PgSeenStore:
         for it in items:
             kept = normalize_url(str(it.url)) in kept_urls
             for url in [str(it.url), *it.related_urls]:
-                rows.append((normalize_url(url), normalize_title(it.title), it.bucket, kept))
+                rows.append((config.DESK, normalize_url(url), normalize_title(it.title), it.bucket, kept))
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.executemany(
-                """INSERT INTO seen_items (url, title_norm, bucket, kept) VALUES (%s, %s, %s, %s)
-                   ON CONFLICT (url) DO UPDATE SET seen_at = NOW(), kept = seen_items.kept OR EXCLUDED.kept""",
+                """INSERT INTO seen_items (desk, url, title_norm, bucket, kept) VALUES (%s, %s, %s, %s, %s)
+                   ON CONFLICT (desk, url) DO UPDATE SET seen_at = NOW(), kept = seen_items.kept OR EXCLUDED.kept""",
                 rows,
             )
             cur.execute("DELETE FROM seen_items WHERE seen_at < NOW() - make_interval(days => %s)", (SEEN_DAYS,))
@@ -88,17 +92,17 @@ def save_edition(conn: psycopg.Connection, edition: Edition) -> dict[str, int]:
     with conn.transaction(), conn.cursor() as cur:
         existing = cur.execute(
             """SELECT e.id, EXISTS (SELECT 1 FROM articles a WHERE a.edition_id = e.id AND a.category = 'front_page')
-               FROM editions e WHERE e.edition_date = %s""",
-            (edition.edition_date,),
+               FROM editions e WHERE e.desk = %s AND e.edition_date = %s""",
+            (config.DESK, edition.edition_date),
         ).fetchone()
         cur.execute(
-            """INSERT INTO editions (edition_date, summary_headline, item_counts)
-               VALUES (%s, %s, %s::jsonb)
-               ON CONFLICT (edition_date) DO UPDATE
+            """INSERT INTO editions (desk, edition_date, summary_headline, item_counts)
+               VALUES (%s, %s, %s, %s::jsonb)
+               ON CONFLICT (desk, edition_date) DO UPDATE
                  SET summary_headline = COALESCE(NULLIF(editions.summary_headline, ''), EXCLUDED.summary_headline),
                      item_counts = editions.item_counts || jsonb_build_object('last_rerun', EXCLUDED.item_counts)
                RETURNING id""",
-            (edition.edition_date, edition.summary_headline, psycopg.types.json.Json(edition.stats)),
+            (config.DESK, edition.edition_date, edition.summary_headline, psycopg.types.json.Json(edition.stats)),
         )
         edition_id = cur.fetchone()[0]
         has_front_page = bool(existing and existing[1])
@@ -116,7 +120,9 @@ def save_edition(conn: psycopg.Connection, edition: Edition) -> dict[str, int]:
                 ),
             )
             inserted += cur.rowcount
-        edition_no = cur.execute("SELECT COUNT(*) FROM editions WHERE edition_date <= %s", (edition.edition_date,)).fetchone()[0]
+        edition_no = cur.execute(
+            "SELECT COUNT(*) FROM editions WHERE desk = %s AND edition_date <= %s", (config.DESK, edition.edition_date)
+        ).fetchone()[0]
     result = {"edition_id": edition_id, "edition_number": edition_no, "inserted": inserted,
               "skipped_existing": len(edition.articles) - inserted, "rerun": existing is not None}
     log.info("saved edition %s (No. %d%s): %d articles inserted, %d already existed",
@@ -140,17 +146,19 @@ def _row_to_article(r) -> Article:
 
 def edition_exists(conn: psycopg.Connection, edition_date: str) -> bool:
     """Whether an edition for `edition_date` is already saved."""
-    return conn.execute("SELECT 1 FROM editions WHERE edition_date = %s::date", (edition_date,)).fetchone() is not None
+    return conn.execute(
+        "SELECT 1 FROM editions WHERE desk = %s AND edition_date = %s::date", (config.DESK, edition_date)
+    ).fetchone() is not None
 
 
 def load_latest_edition(conn: psycopg.Connection, edition_date: str | None = None) -> tuple[Edition, int] | None:
     """The edition as stored (merged across same-day runs): latest, or for `edition_date`."""
     row = conn.execute(
         """SELECT id, to_char(edition_date, 'YYYY-MM-DD'), coalesce(summary_headline, ''),
-                  (SELECT COUNT(*) FROM editions e2 WHERE e2.edition_date <= e.edition_date)
-           FROM editions e WHERE %s::date IS NULL OR edition_date = %s::date
+                  (SELECT COUNT(*) FROM editions e2 WHERE e2.desk = e.desk AND e2.edition_date <= e.edition_date)
+           FROM editions e WHERE e.desk = %s AND (%s::date IS NULL OR edition_date = %s::date)
            ORDER BY edition_date DESC LIMIT 1""",
-        (edition_date, edition_date),
+        (config.DESK, edition_date, edition_date),
     ).fetchone()
     if row is None:
         return None
@@ -161,9 +169,10 @@ def load_latest_edition(conn: psycopg.Connection, edition_date: str | None = Non
 def deadlines_within(conn: psycopg.Connection, days: int) -> list[Article]:
     """Articles from ANY edition whose deadline is today..today+days (UTC), soonest first."""
     rows = conn.execute(
-        _ARTICLE_SELECT + " WHERE deadline BETWEEN (NOW() AT TIME ZONE 'UTC')::date AND (NOW() AT TIME ZONE 'UTC')::date + %s"
+        _ARTICLE_SELECT + " WHERE edition_id IN (SELECT id FROM editions WHERE desk = %s)"
+        " AND deadline BETWEEN (NOW() AT TIME ZONE 'UTC')::date AND (NOW() AT TIME ZONE 'UTC')::date + %s"
         " ORDER BY deadline, relevance_score DESC",
-        (days,),
+        (config.DESK, days),
     ).fetchall()
     return [_row_to_article(r) for r in rows]
 

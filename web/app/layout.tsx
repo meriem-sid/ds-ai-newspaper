@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
 import Script from "next/script";
 import { Suspense } from "react";
 import { Inter, Newsreader } from "next/font/google";
+import DeskSwitch, { DeskSwitchFallback } from "@/components/DeskSwitch";
 import NavLinks, { NavLinksFallback } from "@/components/NavLinks";
 import StyleToggle from "@/components/StyleToggle";
 import SubscribeForm from "@/components/SubscribeForm";
@@ -22,7 +22,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "The Data Science & AI Newspaper",
-  description: "A daily, no-hype briefing: research, releases, hackathons, jobs and events for early-career data & AI engineers.",
+  description:
+    "Two daily, no-hype papers: Data Science & AI, and Security & Networks. Research, releases, hackathons and CTFs, jobs and events for early-career engineers.",
 };
 
 export const viewport: Viewport = {
@@ -44,9 +45,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <header className="sticky top-0 z-40 border-b border-rule bg-paper/90 backdrop-blur supports-[backdrop-filter]:bg-paper/75">
           <nav aria-label="Main" className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-8">
-            <Link href="/" className="whitespace-nowrap font-serif text-base font-semibold tracking-tight text-ink sm:text-lg">
-              DS &amp; AI<span className="hidden font-normal italic text-muted sm:inline"> Daily</span>
-            </Link>
+            {/* The brand is the desk switch: DS & AI · Security (both are dailies on this site). */}
+            <Suspense fallback={<DeskSwitchFallback />}>
+              <DeskSwitch />
+            </Suspense>
             <div className="flex items-center gap-0 sm:gap-3">
               {/* usePathname() is URL data: Cache Components requires a Suspense boundary. */}
               <Suspense fallback={<NavLinksFallback />}>
@@ -66,7 +68,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <SubscribeForm />
           </div>
           <p className="mx-auto max-w-6xl px-5 py-8 text-center font-sans text-xs leading-relaxed text-muted sm:px-8">
-            Compiled daily from research feeds, newsrooms, Kaggle, job boards and event listings. Every link goes to the original source.
+            Compiled daily from research feeds, newsrooms, Kaggle, CTFtime, CISA, job boards and event listings. Every link goes to the original source.
           </p>
         </footer>
       </body>

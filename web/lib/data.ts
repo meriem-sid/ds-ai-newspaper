@@ -1,6 +1,10 @@
 import "server-only";
 import { connection } from "next/server";
 import { sql } from "./db";
+import { DESKS, type DeskKey } from "./desks";
+
+/** SQL condition for a desk (keys come from the fixed DESKS list, never from user input). */
+const deskIs = (desk: DeskKey, alias = "e") => `${alias}.desk = '${DESKS[desk].key}'`;
 
 export type Category = "front_page" | "research" | "resource" | "hackathon" | "job" | "webinar";
 
@@ -53,23 +57,24 @@ export function todayUTC(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export async function getEditionNav(): Promise<EditionNav> {
+export async function getEditionNav(desk: DeskKey = "ds"): Promise<EditionNav> {
   await connection();
-  const rows = await sql()<{ d: string }[]>`
-    SELECT to_char(edition_date, 'YYYY-MM-DD') AS d FROM editions ORDER BY edition_date DESC`;
+  const rows = await sql().unsafe<{ d: string }[]>(
+    `SELECT to_char(edition_date, 'YYYY-MM-DD') AS d FROM editions e WHERE ${deskIs(desk)} ORDER BY edition_date DESC`,
+  );
   const dates = rows.map((r) => r.d);
   return { dates, first: dates.at(-1) ?? null, last: dates[0] ?? null };
 }
 
 /** The edition for `date`, or the latest one when `date` is omitted. */
-export async function getEdition(date?: string): Promise<{ edition: Edition; articles: Article[] } | null> {
+export async function getEdition(date?: string, desk: DeskKey = "ds"): Promise<{ edition: Edition; articles: Article[] } | null> {
   await connection();
   const db = sql();
   const [edition] = await db<Edition[]>`
     SELECT id, to_char(edition_date, 'YYYY-MM-DD') AS edition_date, summary_headline,
-           (SELECT COUNT(*) FROM editions e2 WHERE e2.edition_date <= e.edition_date)::int AS number
+           (SELECT COUNT(*) FROM editions e2 WHERE e2.desk = e.desk AND e2.edition_date <= e.edition_date)::int AS number
     FROM editions e
-    ${date ? db`WHERE edition_date = ${date}` : db``}
+    WHERE e.desk = ${DESKS[desk].key} ${date ? db`AND edition_date = ${date}` : db``}
     ORDER BY edition_date DESC LIMIT 1`;
   if (!edition) return null;
   const articles = await db.unsafe<Article[]>(
@@ -81,12 +86,12 @@ export async function getEdition(date?: string): Promise<{ edition: Edition; art
 }
 
 /** Anything (from any edition) whose deadline falls within the next `days` days. */
-export async function getUrgentDeadlines(days = 7): Promise<Article[]> {
+export async function getUrgentDeadlines(days = 7, desk: DeskKey = "ds"): Promise<Article[]> {
   await connection();
   const today = todayUTC();
   return sql().unsafe<Article[]>(
     `SELECT ${ARTICLE_COLUMNS} FROM articles a JOIN editions e ON e.id = a.edition_id
-     WHERE a.deadline BETWEEN $1::date AND $1::date + $2::int
+     WHERE ${deskIs(desk)} AND a.deadline BETWEEN $1::date AND $1::date + $2::int
      ORDER BY a.deadline, a.relevance_score DESC`,
     [today, days],
   );
@@ -111,11 +116,11 @@ export function parseRegion(value: string | string[] | undefined): RegionKey | u
   return typeof value === "string" && value in REGIONS ? (value as RegionKey) : undefined;
 }
 
-export async function getLiveBoards(region?: RegionKey): Promise<Boards> {
+export async function getLiveBoards(region?: RegionKey, desk: DeskKey = "ds"): Promise<Boards> {
   await connection();
   const db = sql();
   const today = todayUTC();
-  const only = region ? ` AND a.region = '${REGIONS[region].code}'` : "";
+  const only = ` AND ${deskIs(desk)}` + (region ? ` AND a.region = '${REGIONS[region].code}'` : "");
   const q = (where: string, order: string, limit: number, params: unknown[]) =>
     db.unsafe<Article[]>(
       `SELECT ${ARTICLE_COLUMNS} FROM articles a JOIN editions e ON e.id = a.edition_id WHERE ${where}${only} ORDER BY ${order} LIMIT ${limit}`,
@@ -145,12 +150,12 @@ export async function getLiveBoards(region?: RegionKey): Promise<Boards> {
 }
 
 /** This week's best research from earlier editions, to top up a thin day (excluding ids already on the page). */
-export async function getRecentResearch(beforeDate: string, limit: number, excludeIds: number[]): Promise<Article[]> {
+export async function getRecentResearch(beforeDate: string, limit: number, excludeIds: number[], desk: DeskKey = "ds"): Promise<Article[]> {
   if (limit <= 0) return [];
   await connection();
   return sql().unsafe<Article[]>(
     `SELECT ${ARTICLE_COLUMNS} FROM articles a JOIN editions e ON e.id = a.edition_id
-     WHERE a.category IN ('research', 'front_page') AND e.edition_date < $1::date
+     WHERE ${deskIs(desk)} AND a.category IN ('research', 'front_page') AND e.edition_date < $1::date
        AND e.edition_date >= $1::date - 7 AND NOT (a.id = ANY($2::int[]))
      ORDER BY a.relevance_score DESC, e.edition_date DESC LIMIT ${Number(limit)}`,
     [beforeDate, excludeIds],

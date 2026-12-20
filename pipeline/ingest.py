@@ -424,6 +424,100 @@ def fetch_job_feeds(client: httpx.Client) -> list[RawItem]:
     return items
 
 
+# ── Security desk: CISA Known Exploited Vulnerabilities, CTFtime ─────────────
+
+
+def fetch_cisa_kev(client: httpx.Client) -> list[RawItem]:
+    """Vulnerabilities CISA added to its Known Exploited (actively attacked) catalog recently."""
+    cfg = SOURCES.get("cisa_kev") or {}
+    if not cfg.get("enabled"):
+        return []
+    items: list[RawItem] = []
+    try:
+        resp = client.get("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json")
+        resp.raise_for_status()
+        since = (datetime.now(timezone.utc) - timedelta(days=cfg.get("window_days", 3))).date().isoformat()
+        for v in resp.json().get("vulnerabilities", []):
+            if (v.get("dateAdded") or "") < since:
+                continue
+            ransomware = (v.get("knownRansomwareCampaignUse") or "").lower() == "known"
+            facts = [
+                f"CISA added {v.get('cveID')} ({v.get('vendorProject')} {v.get('product')}) to its Known Exploited "
+                f"Vulnerabilities catalog on {v.get('dateAdded')}: it is being actively exploited.",
+                clean_text(v.get("shortDescription"), 400),
+                f"Required action: {clean_text(v.get('requiredAction'), 200)}" if v.get("requiredAction") else "",
+                f"US federal agencies must remediate by {v.get('dueDate')}." if v.get("dueDate") else "",
+                "Known to be used in ransomware campaigns." if ransomware else "",
+            ]
+            _make(
+                items,
+                title=f"{v.get('cveID')}: {clean_text(v.get('vulnerabilityName'), 200)}",
+                url=f"https://nvd.nist.gov/vuln/detail/{v.get('cveID')}",
+                source="CISA KEV",
+                published_at=_parse_iso(f"{v.get('dateAdded')}T12:00:00+00:00"),
+                raw_snippet=" ".join(f for f in facts if f),
+                bucket="A",
+                max_age_hours=cfg.get("window_days", 3) * 24,
+                signal=10 if ransomware else 0,
+            )
+        log.info("cisa kev                  %3d items", len(items))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("cisa kev FAILED: %s", exc)
+    return items
+
+
+def fetch_ctftime(client: httpx.Client) -> list[RawItem]:
+    """Upcoming capture-the-flag competitions (CTFtime API): dates and format are structured."""
+    cfg = SOURCES.get("ctftime") or {}
+    if not cfg.get("enabled"):
+        return []
+    items: list[RawItem] = []
+    now = datetime.now(timezone.utc)
+    try:
+        resp = client.get(
+            "https://ctftime.org/api/v1/events/",
+            params={"limit": 100, "start": int(now.timestamp()), "finish": int((now + timedelta(days=cfg.get("days_ahead", 45))).timestamp())},
+        )
+        resp.raise_for_status()
+        for e in resp.json():
+            start, finish = _parse_iso(e.get("start")), _parse_iso(e.get("finish"))
+            location = (e.get("location") or "").strip()
+            onsite = bool(e.get("onsite"))
+            dz = onsite and is_algerian("", location)
+            if not start or (onsite and not dz):
+                continue  # in-person CTFs only when they're in Algeria
+            organizers = ", ".join(o.get("name", "") for o in (e.get("organizers") or []) if o.get("name"))
+            facts = [
+                f"{e.get('format') or 'CTF'} capture-the-flag competition"
+                + (f" by {organizers}" if organizers else "") + (f", on site in {location}." if onsite else ", online."),
+                f"Starts {start.isoformat()}" + (f", ends {finish.isoformat()}." if finish else "."),
+                f"Participation: {e.get('restrictions')}." if e.get("restrictions") else "",
+                f"CTFtime rating weight: {e.get('weight')}." if e.get("weight") else "",
+                f"Prizes: {clean_text(e.get('prizes'), 150)}." if e.get("prizes") else "",
+                clean_text(e.get("description"), 350),
+            ]
+            _make(
+                items,
+                title=clean_text(e.get("title"), 200),
+                url=e.get("ctftime_url") or e.get("url") or "",
+                source="CTFtime",
+                published_at=None,  # seen-dedup stops repeats
+                raw_snippet=" ".join(f for f in facts if f),
+                bucket="B",
+                category_hint="hackathon",
+                known_event_start=start.isoformat(),
+                known_event_format="in_person" if onsite else "online",
+                known_location=location or None,
+                known_is_remote=not onsite,
+                region="DZ" if dz else None,
+                signal=int(float(e.get("weight") or 0)),
+            )
+        log.info("ctftime                   %3d items", len(items))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("ctftime FAILED: %s", exc)
+    return items
+
+
 # ── Algeria: GDG chapter events, Emploitic jobs (Tavily DZ queries: see fetch_tavily) ──
 
 # A web result counts as Algerian only if its text or address names Algeria or a city there.
@@ -785,6 +879,8 @@ FETCHERS = {
     "kaggle_datasets": fetch_kaggle_datasets,
     "gdg_algeria": fetch_gdg_algeria,
     "emploitic": fetch_emploitic,
+    "cisa_kev": fetch_cisa_kev,
+    "ctftime": fetch_ctftime,
 }
 
 

@@ -32,7 +32,7 @@ permissions:
 jobs:
   edition:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       # Secrets: Settings → Secrets and variables → Actions → "Secrets"
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -77,6 +77,19 @@ jobs:
           args=()
           if [ "${{ inputs.dry_run }}" = "true" ]; then args+=(--dry-run); fi
           if [ "${{ inputs.no_notify }}" = "true" ]; then args+=(--no-notify); fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.skip_if_published }}" = "true" ]; then
+            args+=(--skip-if-published)
+          fi
+          python -m pipeline.main "${args[@]}"
+
+      # Second paper on the same site (/security). Website only: no Telegram, ideas or email.
+      # Runs after the DS paper so the morning digest is never delayed, and never fails the run.
+      - name: Build today's Security & Networks edition
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          args=(--desk security)
+          if [ "${{ inputs.dry_run }}" = "true" ]; then args+=(--dry-run); fi
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.skip_if_published }}" = "true" ]; then
             args+=(--skip-if-published)
           fi

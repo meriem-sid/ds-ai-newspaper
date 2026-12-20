@@ -10,6 +10,7 @@ import {
   type Article,
   type RegionKey,
 } from "@/lib/data";
+import { DESKS, deskEdition, deskHome, type DeskKey } from "@/lib/desks";
 import { longDate } from "@/lib/format";
 import ArticleCard, { type Stamp } from "./ArticleCard";
 import DeadlineBanner from "./DeadlineBanner";
@@ -32,19 +33,20 @@ const MIN_RESEARCH = 6;
  * boards (still open / recent), and thin research is topped up with the week's best. Anything
  * found today is badged "New". A past edition (`date`) shows exactly what that day published.
  */
-export default async function EditionView({ date, where }: { date?: string; where?: RegionKey }) {
+export default async function EditionView({ date, where, desk = "ds" }: { date?: string; where?: RegionKey; desk?: DeskKey }) {
   const live = !date;
+  const D = DESKS[desk];
   // Today's page: the boards for the chosen place, plus the Algeria boards for the switch's count.
   const [result, nav, urgent, boards, dzBoards] = await Promise.all([
-    getEdition(date),
-    getEditionNav(),
-    getUrgentDeadlines(7),
-    live ? getLiveBoards(where) : Promise.resolve(null),
-    live && !where ? getLiveBoards("dz") : Promise.resolve(null),
+    getEdition(date, desk),
+    getEditionNav(desk),
+    getUrgentDeadlines(7, desk),
+    live ? getLiveBoards(where, desk) : Promise.resolve(null),
+    live && !where ? getLiveBoards("dz", desk) : Promise.resolve(null),
   ]);
   const today = todayUTC();
 
-  if (!result) return <NoEdition date={date} nav={nav.dates} />;
+  if (!result) return <NoEdition date={date} nav={nav.dates} desk={desk} />;
   const { edition, articles } = result;
   const byScore = (a: Article, b: Article) => (b.relevance_score ?? 0) - (a.relevance_score ?? 0);
   const stampOf = (a: Article): Stamp | undefined => (live ? (a.edition_date === edition.edition_date ? "new" : "dated") : undefined);
@@ -81,26 +83,27 @@ export default async function EditionView({ date, where }: { date?: string; wher
 
   let research = by("research");
   if (live && research.length < MIN_RESEARCH) {
-    const extra = await getRecentResearch(edition.edition_date, MIN_RESEARCH - research.length, articles.map((a) => a.id));
+    const extra = await getRecentResearch(edition.edition_date, MIN_RESEARCH - research.length, articles.map((a) => a.id), desk);
     research = [...research, ...extra];
   }
   const researchHasOlder = research.some((a) => a.edition_date !== edition.edition_date);
 
-  add("research", "Research", "Research & Deep Dives", "research", research, (items) => columns(items, researchHasOlder));
-  add("resources", "Tools", "Tools & Resources", "resource", by("resource"), (items) => columns(items));
+  const S = D.sections;
+  add("research", S.research.label, S.research.title, "research", research, (items) => columns(items, researchHasOlder));
+  add("resources", S.resource.label, S.resource.title, "resource", by("resource"), (items) => columns(items));
   const firstOpportunity = sections.length;
-  add("hackathons", "Hackathons", "Hackathons & Competitions", "hackathon",
+  add("hackathons", S.hackathon.label, S.hackathon.title, "hackathon",
     boards ? boards.hackathons : inPlace(by("hackathon")).sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999")),
     (items) => columns(items, live));
-  add("jobs", "Jobs", "Jobs", "job", boards ? boards.jobs : inPlace(by("job")),
+  add("jobs", S.job.label, S.job.title, "job", boards ? boards.jobs : inPlace(by("job")),
     (items) => <JobsSection jobs={items} today={today} newOn={live ? edition.edition_date : undefined} />);
-  add("webinars", "Events", where ? "Events" : "Webinars & Events", "webinar", boards ? boards.webinars : inPlace(by("webinar")),
+  add("webinars", S.webinar.label, where ? "Events" : S.webinar.title, "webinar", boards ? boards.webinars : inPlace(by("webinar")),
     (items) => <WebinarList events={items} today={today} />);
   const hasOpportunities = sections.length > firstOpportunity;
   // The switch shows whenever there's something Algerian to see (or the filter is on).
   const showFilter = Boolean(where) || regionCount > 0;
   const filter = showFilter && (
-    <RegionFilter basePath={live ? "/" : `/edition/${edition.edition_date}`} active={where} counts={{ dz: regionCount }} />
+    <RegionFilter basePath={live ? deskHome(desk) : deskEdition(desk, edition.edition_date)} active={where} counts={{ dz: regionCount }} />
   );
 
   const index: IndexEntry[] = [
@@ -111,6 +114,7 @@ export default async function EditionView({ date, where }: { date?: string; wher
   return (
     <>
       <Masthead
+        desk={desk}
         edition={edition}
         nav={nav}
         index={index}
@@ -140,13 +144,15 @@ export default async function EditionView({ date, where }: { date?: string; wher
   );
 }
 
-function NoEdition({ date, nav }: { date?: string; nav: string[] }) {
+function NoEdition({ date, nav, desk }: { date?: string; nav: string[]; desk: DeskKey }) {
   if (nav.length === 0) {
+    const cmd = desk === "ds" ? "python -m pipeline.main" : `python -m pipeline.main --desk ${desk}`;
     return (
       <div className="mx-auto mt-24 max-w-xl text-center">
         <h1 className="font-serif text-3xl font-semibold text-ink">No editions yet</h1>
         <p className="mt-3 text-muted">
-          Run the pipeline once (<code className="font-mono text-sm">python -m pipeline.main</code>) to publish the first edition.
+          The first {DESKS[desk].title.replace(/^The /, "")} comes out with the next morning run
+          (<code className="font-mono text-sm">{cmd}</code>).
         </p>
       </div>
     );
@@ -159,12 +165,12 @@ function NoEdition({ date, nav }: { date?: string; nav: string[] }) {
       <h1 className="text-balance font-serif text-3xl font-semibold text-ink">No edition {date ? `for ${longDate(date)}` : "found"}</h1>
       <p className="mt-4 flex justify-center gap-6 font-sans text-sm">
         {before && (
-          <Link className="text-link underline" href={`/edition/${before}`}>
+          <Link className="text-link underline" href={deskEdition(desk, before)}>
             ← {longDate(before)}
           </Link>
         )}
         {after && (
-          <Link className="text-link underline" href={after === nav[0] ? "/" : `/edition/${after}`}>
+          <Link className="text-link underline" href={after === nav[0] ? deskHome(desk) : deskEdition(desk, after)}>
             {longDate(after)} →
           </Link>
         )}

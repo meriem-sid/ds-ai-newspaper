@@ -6,6 +6,8 @@ Every morning it collects new research papers, model and tool releases, industry
 
 The result is published as a newspaper-style web edition with a front page, an urgent-deadlines banner, sections for research, hackathons, jobs and events, bookmarks, read tracking, and a searchable archive. A short digest is also sent to Telegram each morning, followed by three "Try today" project ideas built on that day's stories and tailored to a private reader profile (`reader_profile.md` locally, or the `READER_PROFILE` GitHub secret; skipped if neither is set).
 
+A second paper, **Security & Networks**, runs on the same site at `/security` (website only, no Telegram): actively exploited vulnerabilities from CISA's catalog, security and networking research, CTFs from CTFtime, jobs and workshops. It has its own sources and editor rules in `pipeline/sources_security.yaml` and is built with `python -m pipeline.main --desk security`. Both papers have an Algeria filter for local events and jobs.
+
 **Stack:** Python pipeline · Neon Postgres · Next.js + Tailwind on Vercel · GitHub Actions (daily schedule) · Telegram bot
 
 ## Installation

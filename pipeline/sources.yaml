@@ -153,7 +153,8 @@ tavily:
   enabled: true
   max_results: 6
   time_range: week
-  exclude_domains: [facebook.com, instagram.com, x.com, twitter.com, youtube.com, tiktok.com, reddit.com, medium.com]
+  # waset.org and its mirror conferenceindex.org: predatory "International Conference on ..." listings.
+  exclude_domains: [facebook.com, instagram.com, x.com, twitter.com, youtube.com, tiktok.com, reddit.com, medium.com, waset.org, conferenceindex.org]
   queries:
     - { bucket: B, category: hackathon, q: "online AI hackathon open for registration" }
     - { bucket: B, category: hackathon, q: "virtual LLM agents hackathon submissions open",

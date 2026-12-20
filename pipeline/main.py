@@ -15,7 +15,7 @@ import sys
 import textwrap
 from datetime import datetime, timezone
 
-from . import db, ideas, notify, part_time
+from . import config, db, ideas, notify, part_time
 from .clean import LocalSeenStore, clean, normalize_url
 from .config import ROOT, settings
 from .editor import EditorError, build_edition, build_edition_heuristic
@@ -99,10 +99,16 @@ def main() -> int:
     parser.add_argument("--local", action="store_true", help="Ignore DATABASE_URL; use the local JSON seen-cache.")
     parser.add_argument("--remember", action="store_true", help="With --local: record processed items in the local seen-cache.")
     parser.add_argument("--no-notify", action="store_true", help="Save the edition but don't send the Telegram/email digest.")
+    parser.add_argument("--desk", default="ds", choices=sorted(config.DESKS),
+                        help="Which paper to build: ds (Data Science & AI, default) or security. Only ds sends "
+                             "the Telegram digest, ideas and email.")
     parser.add_argument("--skip-if-published", action="store_true",
                         help="Do nothing if today's edition is already saved (for timed triggers, so a late or "
                              "duplicate trigger never publishes or sends twice).")
     args = parser.parse_args()
+    config.use_desk(args.desk)
+    if args.desk != "ds":
+        args.no_notify = True  # other desks are website-only
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
@@ -115,7 +121,7 @@ def main() -> int:
         with db.connect() as conn:
             db.apply_schema(conn)  # idempotent; keeps the DB in sync with db/schema.sql
             if args.skip_if_published and not args.dry_run and db.edition_exists(conn, today.isoformat()):
-                log.info("Today's edition (%s) is already published; nothing to do.", today.isoformat())
+                log.info("Today's %s edition (%s) is already published; nothing to do.", args.desk, today.isoformat())
                 return 0
             seen_urls, seen_titles = db.PgSeenStore(conn).load()
         log.info("Postgres seen-history: %d urls%s", len(seen_urls), " (dry run: read-only)" if args.dry_run else "")
@@ -138,7 +144,8 @@ def main() -> int:
 
     print_edition(edition)
 
-    out = ROOT / ".cache" / f"edition-{edition.edition_date}.json"
+    suffix = "" if args.desk == "ds" else f"-{args.desk}"
+    out = ROOT / ".cache" / f"edition-{edition.edition_date}{suffix}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(edition.model_dump_json(indent=2), encoding="utf-8")
     log.info("saved %s", out.relative_to(ROOT))
