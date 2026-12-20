@@ -106,12 +106,7 @@ export default function SudokuBoard({
               ) : notes[i] ? (
                 <span aria-hidden className="grid h-full w-full grid-cols-3 grid-rows-3 p-[6%]">
                   {DIGITS.map((d) => (
-                    <span
-                      key={d}
-                      className={`flex items-center justify-center text-[clamp(0.55rem,2.3vw,0.72rem)] font-medium leading-none ${
-                        d === selectedValue ? "rounded-sm bg-link/25 text-ink" : "text-muted"
-                      }`}
-                    >
+                    <span key={d} className="flex items-center justify-center text-[clamp(0.55rem,2.3vw,0.72rem)] font-medium leading-none text-muted">
                       {notes[i] & (1 << Number(d)) ? d : ""}
                     </span>
                   ))}
