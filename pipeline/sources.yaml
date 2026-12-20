@@ -170,6 +170,13 @@ tavily:
         include_domains: [lu.ma, luma.com, eventbrite.com] }
     - { bucket: C, category: webinar, q: "live event webinar AI developers",
         include_domains: [deeplearning.ai, huggingface.co, lu.ma, luma.com] }
+    # Algeria (region: DZ): kept only if the page names Algeria or an Algerian city.
+    - { bucket: B, category: hackathon, region: DZ, time_range: month,
+        q: "hackathon intelligence artificielle Algérie inscription" }
+    - { bucket: C, category: webinar, region: DZ, time_range: month,
+        q: "conférence journée data science intelligence artificielle Alger 2027" }
+    - { bucket: C, category: webinar, region: DZ, time_range: month,
+        q: "AI data science conference workshop Algeria" }
 
 # ── Bucket C: Jobs feeds ────────────────────────────────────────────────────
 jobs:
@@ -197,3 +204,21 @@ part_time_jobs:
   include_flexible_contracts: true
   # Language-specific gigs (e.g. "Dutch AI Data Rater") are dropped unless the language is here.
   languages: [English, French, Arabic]
+
+# ── Algeria: local events and jobs (region "DZ"; shown on the site's Algeria filter) ──
+# In-person events and on-site jobs are allowed here (everywhere else they're dropped).
+algeria:
+  enabled: true
+  # Google Developer Group chapters in Algeria: name → Bevy chapter id (from each chapter page).
+  gdg_chapters:
+    GDG Algiers: 623
+    GDG M'sila: 678
+    GDG Tiaret: 488
+    GDG Setif: 142
+    GDG Sidi Bel Abbes: 1197
+    GDG Ghardaia: 485
+  gdg_days_ahead: 120
+  emploitic:
+    enabled: true
+    max_age_days: 14
+    searches: [data, "intelligence artificielle", "machine learning", "business intelligence", "power bi", python]

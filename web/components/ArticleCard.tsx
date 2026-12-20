@@ -129,6 +129,10 @@ function Meta({ article, today, showEditionDate, stamp }: { article: Article; to
   if (article.category === "hackathon" || article.category === "webinar") {
     const fmt = article.event_format ?? (article.is_remote ? "online" : null);
     if (fmt) facts.push(<Badge key="fmt">{fmt.replace("_", "-")}</Badge>);
+    if (article.region === "DZ") {
+      const place = article.location && !/alg[eé]ri/i.test(article.location) ? `${article.location}, Algeria` : article.location || "Algeria";
+      facts.push(<span key="where">{place}</span>);
+    }
   }
   if (article.event_start && article.category !== "webinar") {
     facts.push(<span key="start">Starts {eventWhen(article.event_start, article.event_timezone).date}</span>);

@@ -60,6 +60,11 @@ Rules:
   - deadline: only if the input explicitly states one; copy the exact supporting text into
     deadline_evidence. Otherwise both null. Same for event_start / event_timezone / is_remote.
   - You may return stories with any score; low scores are filtered downstream.
+  - Items with "region": "Algeria" are local opportunities for this reader, who lives in Algeria.
+    Score Algerian data/AI jobs, tech-community events (GDG, DevFest, "Build with AI"),
+    conferences and hackathons 7+ when they relate to data, AI, ML, BI or software. On-site jobs
+    and in-person events are fine for these items (they are dropped everywhere else).
+    Facts in their snippet come from the organiser's own data: keep dates, places and formats exact.
 """
 
 JOB_LEVELS = ("internship", "entry", "mid", "senior")
@@ -386,9 +391,9 @@ def verify_story(story: EditedStory, batch: dict[int, RawItem], today: date) -> 
         else:
             log.info("rejected unverified deadline %r for %r", story.deadline, story.title[:60])
 
-    # Event start: same evidence rule as deadlines.
-    event_start: str | None = None
-    if story.event_start:
+    # Event start: structured API value wins; else the same evidence rule as deadlines.
+    event_start: str | None = _parse_dt(primary.known_event_start) if primary.known_event_start else None
+    if event_start is None and story.event_start:
         parsed = _parse_dt(story.event_start)
         if parsed and _evidence_ok(story.event_evidence, sources):
             event_start = parsed
@@ -406,17 +411,22 @@ def verify_story(story: EditedStory, batch: dict[int, RawItem], today: date) -> 
         if not upcoming:
             log.info("dropping %s without a verified upcoming date: %r", category, story.title[:60])
             return None
-    job_level = normalize_job_level(story.job_level)
-    event_format = (story.event_format or "").strip().lower().replace("-", "_").replace(" ", "_") or None
+    job_level = primary.known_job_level or normalize_job_level(story.job_level)
+    event_format = primary.known_event_format or (story.event_format or "").strip().lower().replace("-", "_").replace(" ", "_") or None
     event_format = event_format if event_format in ("online", "hybrid", "in_person") else None
+    is_remote = primary.known_is_remote if primary.known_is_remote is not None else story.is_remote
+    region = next((s.region for s in sources if s.region), None)
     # Hard rules, enforced in code so they hold whichever model is editing (the
     # lighter fallbacks follow the prompt less strictly). Unknown (None) passes.
-    if category == "job" and story.is_remote is False:
-        log.info("dropping on-site job: %r", story.title[:60])
-        return None
-    if category in ("hackathon", "webinar") and (event_format == "in_person" or (story.is_remote is False and event_format != "hybrid")):
-        log.info("dropping in-person-only %s: %r", category, story.title[:60])
-        return None
+    # Algerian items are local: on-site jobs and in-person events are what the reader wants.
+    if region != "DZ":
+        if category == "job" and is_remote is False:
+            log.info("dropping on-site job: %r", story.title[:60])
+            return None
+        if category in ("hackathon", "webinar") and (event_format == "in_person" or (is_remote is False and event_format != "hybrid")):
+            log.info("dropping in-person-only %s: %r", category, story.title[:60])
+            return None
+    location = primary.known_location or (_clean_field(story.location, 100) if category == "job" else None)
 
     return Article(
         category=category,
@@ -431,13 +441,14 @@ def verify_story(story: EditedStory, batch: dict[int, RawItem], today: date) -> 
         related_urls=list(dict.fromkeys(u for u in related if u != str(primary.url))),
         event_start=event_start,
         event_timezone=story.event_timezone if event_start else None,
-        is_remote=story.is_remote,
+        is_remote=is_remote,
         event_format=event_format,
         job_level=job_level if category == "job" else None,
-        company=_clean_field(story.company, 100) if category == "job" else None,
-        location=_clean_field(story.location, 100) if category == "job" else None,
+        company=(primary.known_company or _clean_field(story.company, 100)) if category == "job" else None,
+        location=location,
         published_at=primary.published_at,
         bucket=primary.bucket,
+        region=region,
     )
 
 
@@ -453,6 +464,7 @@ def _batch_prompt(batch: dict[int, RawItem]) -> str:
             "published_at": it.published_at.date().isoformat() if it.published_at else None,
             "snippet": it.raw_snippet,
             "also_covered_by": len(it.related_urls),
+            **({"region": "Algeria"} if it.region == "DZ" else {}),
         }
         for i, it in batch.items()
     ]

@@ -483,3 +483,45 @@ def test_part_time_pick_ranks_dedupes_and_skips_old_or_shown():
     block = notify.build_part_time_block(picks)
     assert block[0].startswith("<b>Part-time") and "(AI gig)" in block[3] and 'href="https://h/4"' in block[1]
     assert notify.build_part_time_block([]) == []
+
+
+# ── Algeria (region "DZ") ───────────────────────────────────────────────────
+from pipeline import ingest as ing  # noqa: E402
+
+
+def test_algeria_detection_city_level_and_link():
+    assert ing.is_algerian("https://www.ensia.edu.dz/events", "")
+    assert ing.is_algerian("https://example.com/x", "Journée IA à Sidi Bel Abbès, 12 janvier")
+    assert ing.is_algerian("https://lu.ma/x", "Workshop in Algiers")
+    assert not ing.is_algerian("https://lu.ma/x", "AI hackathon in Alghero, Italy")
+    assert ing.emploitic_city("Ouled Fayet, Daïra Cheraga, Alger, Algérie") == "Ouled Fayet, Alger"
+    assert ing.emploitic_city("Oran, Algérie") == "Oran"
+    assert ing.emploitic_level(["Débutant / Junior"]) == "entry"
+    assert ing.emploitic_level(["Confirmé / Expérimenté"]) == "mid"
+    assert ing.emploitic_level(["Stagiaire / Étudiant"]) == "internship"
+    job = {"alias": "data-analyst-8zlqk", "isAnonymous": False,
+           "company": {"alias": "acme-dz", "sector": {"label": "Énergie, Mines, Matière Première"}}}
+    assert ing.emploitic_job_url(job) == "https://emploitic.com/entreprises/acme-dz/offres-d-emploi/energie-mines-matiere-premiere/data-analyst-8zlqk"
+    html_ = '<a href="/offres-d-emploi/services/data-analyst-8zlqk">'
+    assert ing.emploitic_job_url(job, html_) == "https://emploitic.com/offres-d-emploi/services/data-analyst-8zlqk"
+
+
+def test_verify_keeps_algerian_in_person_event_with_known_facts():
+    start = (NOW + timedelta(days=6)).isoformat()
+    dz = item("DevFest Oran", "https://gdg.community.dev/events/details/x/", source="GDG Oran", bucket="C",
+              hours_ago=None, category_hint="webinar", region="DZ", known_event_start=start,
+              known_event_format="in_person", known_location="Oran")
+    out = verify_story(story(event_format="online", is_remote=True), {0: dz}, TODAY)  # LLM disagrees: source wins
+    assert out is not None and out.region == "DZ" and out.event_format == "in_person" and out.location == "Oran"
+    assert out.event_start.startswith((NOW + timedelta(days=6)).date().isoformat())
+    elsewhere = dz.model_copy(update={"region": None})
+    assert verify_story(story(), {0: elsewhere}, TODAY) is None  # in-person outside Algeria: still dropped
+
+
+def test_verify_keeps_algerian_onsite_job():
+    job = item("Data Analyst at Acme", "https://emploitic.com/entreprises/acme/offres-d-emploi/services/data-analyst-1",
+               source="Emploitic", bucket="C", category_hint="job", region="DZ", known_is_remote=False,
+               known_company="Acme", known_location="Hydra, Alger, Algeria", known_job_level="entry")
+    out = verify_story(story(is_remote=False, job_level="senior", company="Other"), {0: job}, TODAY)
+    assert out is not None and out.is_remote is False and out.company == "Acme" and out.job_level == "entry"
+    assert out.location == "Hydra, Alger, Algeria"

@@ -26,6 +26,16 @@ class RawItem(BaseModel):
     max_age_hours: int | None = None  # per-source override of the bucket's time window
     related_urls: list[str] = []  # near-duplicate coverage collapsed into this item by clean.py
     category_hint: Category | None = None  # set by the fetcher when known (e.g. a job feed → "job")
+    # Local opportunities: "DZ" when the fetcher has verified the item is in / about Algeria
+    # (an Algerian source, or the source text names Algeria or an Algerian city).
+    region: str | None = None
+    # More hard facts from structured APIs (GDG events, Emploitic jobs): trusted over the LLM.
+    known_event_start: str | None = None   # ISO 8601 with offset
+    known_event_format: str | None = None  # 'online' | 'hybrid' | 'in_person'
+    known_location: str | None = None      # city / venue as the source states it
+    known_company: str | None = None
+    known_job_level: str | None = None     # 'internship' | 'entry' | 'mid' | 'senior'
+    known_is_remote: bool | None = None
 
 
 # ── Stage 3: what the LLM must return (Gemini structured output schema) ──────
@@ -93,6 +103,7 @@ class Article(BaseModel):
     location: str | None = None
     published_at: datetime | None = None
     bucket: Bucket = "A"
+    region: str | None = None  # "DZ": in / about Algeria (on-site and in-person allowed)
 
 
 class Edition(BaseModel):

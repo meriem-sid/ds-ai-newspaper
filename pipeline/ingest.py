@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import calendar
 import html
+import json
 import logging
 import os
 import re
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -335,6 +337,9 @@ def fetch_tavily(client: httpx.Client) -> list[RawItem]:
             for r in results:
                 if q.get("category") == "job" and not job_ok(r.get("title") or ""):
                     continue  # same seniority/topic filter as the job feeds
+                region = q.get("region")
+                if region == "DZ" and not is_algerian(r.get("url", ""), r.get("title"), (r.get("raw_content") or r.get("content") or "")[:8000]):
+                    continue  # an "Algeria" search result that never mentions Algeria isn't local
                 snippet = clean_text(r.get("content"), 500)
                 dates = date_context(r.get("raw_content") or "")
                 _make(
@@ -346,6 +351,7 @@ def fetch_tavily(client: httpx.Client) -> list[RawItem]:
                     raw_snippet=f"{snippet} [Date excerpts: {dates}]" if dates else snippet,
                     bucket=q["bucket"],
                     category_hint=q.get("category"),
+                    region=region,
                 )
             log.info("tavily %-40s %2d results", q["q"][:40], len(results))
         except Exception as exc:  # noqa: BLE001
@@ -415,6 +421,176 @@ def fetch_job_feeds(client: httpx.Client) -> list[RawItem]:
         for it in _fetch_feed(client, feed["name"], feed["url"]):
             if keep(it.title):
                 items.append(it.model_copy(update={"bucket": "C", "category_hint": "job"}))
+    return items
+
+
+# ── Algeria: GDG chapter events, Emploitic jobs (Tavily DZ queries: see fetch_tavily) ──
+
+# A web result counts as Algerian only if its text or address names Algeria or a city there.
+ALGERIA_RE = re.compile(
+    r"\b(alg[eé]ri[ea]n?s?|alg[eé]rienn?e?s?|alger|algiers|oran|constantine|annaba|blida|s[eé]tif|tlemcen|"
+    r"b[eé]ja[iï]a|batna|biskra|ouargla|tizi[ -]ouzou|boumerd[eè]s|sidi[ -]bel[ -]abb[eè]s|gharda[iï]a|"
+    r"mostaganem|m'?sila|tiaret|oued smar|bab ezzouar|djelfa|skikda|jijel|chlef|b[eé]char|tamanrasset)\b",
+    re.IGNORECASE,
+)
+_FORMATS = {"IN_PERSON": "in_person", "VIRTUAL": "online", "HYBRID": "hybrid"}
+
+
+def is_algerian(url: str, *texts: str) -> bool:
+    host = re.sub(r"^https?://", "", url or "").split("/")[0].lower()
+    return host.endswith(".dz") or any(ALGERIA_RE.search(t or "") for t in texts)
+
+
+def _algeria_cfg() -> dict:
+    cfg = SOURCES.get("algeria") or {}
+    return cfg if cfg.get("enabled") else {}
+
+
+def fetch_gdg_algeria(client: httpx.Client) -> list[RawItem]:
+    """Upcoming events of Google Developer Group chapters in Algeria (Bevy API)."""
+    cfg = _algeria_cfg()
+    if not cfg:
+        return []
+    items: list[RawItem] = []
+    now = datetime.now(timezone.utc)
+    horizon = now + timedelta(days=cfg.get("gdg_days_ahead", 120))
+    for chapter, chapter_id in (cfg.get("gdg_chapters") or {}).items():
+        try:
+            resp = client.get("https://gdg.community.dev/api/event/", params={"chapter": chapter_id, "ordering": "-start_date"})
+            resp.raise_for_status()
+            for ev in resp.json().get("results", []):
+                start, end = _parse_iso(ev.get("start_date")), _parse_iso(ev.get("end_date"))
+                if not start or (end or start) < now or start > horizon or ev.get("is_hidden") or ev.get("is_test"):
+                    continue
+                d = client.get(f"https://gdg.community.dev/api/event/{ev['id']}/")
+                d.raise_for_status()
+                d = d.json()
+                tags = [str(t) for t in (d.get("tags") or [])]
+                fmt = _FORMATS.get((d.get("audience_type") or "").upper())
+                where = ", ".join(x for x in (d.get("venue_name"), d.get("venue_city")) if x) or None
+                facts = [
+                    f"{chapter} event ({d.get('event_type_title') or 'event'}), Algeria.",
+                    f"Starts {start.isoformat()}" + (f", ends {end.isoformat()}." if end else "."),
+                    f"Format: {fmt.replace('_', '-')}." if fmt else "",
+                    f"Venue: {where}." if where else "",
+                    f"Tags: {', '.join(tags)}." if tags else "",
+                    clean_text(d.get("description_short"), 200),
+                    clean_text(d.get("description"), 500),
+                ]
+                is_hack = any(re.search(r"hackathon|competition|contest|challenge", t, re.I) for t in tags + [ev.get("title") or ""])
+                _make(
+                    items,
+                    title=clean_text(ev.get("title"), 300),
+                    url=ev.get("url") or "",
+                    source=chapter,
+                    published_at=None,  # the API has no publish date; seen-dedup stops repeats
+                    raw_snippet=" ".join(f for f in facts if f),
+                    bucket="B" if is_hack else "C",
+                    category_hint="hackathon" if is_hack else "webinar",
+                    region="DZ",
+                    known_event_start=start.isoformat(),
+                    known_event_format=fmt,
+                    known_location=d.get("venue_city") or None,
+                    known_is_remote=True if fmt == "online" else (False if fmt == "in_person" else None),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("gdg %s FAILED: %s", chapter, exc)
+    log.info("gdg algeria               %3d items", len(items))
+    return items
+
+
+def _slug(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def emploitic_level(labels: list[str]) -> str | None:
+    text = " ".join(labels).lower()
+    if re.search(r"stagi|[eé]tudiant|\bstage\b", text):
+        return "internship"
+    if re.search(r"d[eé]butant|junior", text):
+        return "entry"
+    if re.search(r"manager|responsable|cadre sup|direct|senior|chef", text):
+        return "senior"
+    if re.search(r"confirm|exp[eé]riment", text):
+        return "mid"
+    return None
+
+
+def emploitic_city(label: str) -> str:
+    """'Ouled Fayet, Daïra Cheraga, Alger, Algérie' → 'Ouled Fayet, Alger' (place + wilaya)."""
+    parts = [p.strip() for p in label.split(",") if p.strip() and not re.fullmatch(r"alg[eé]rie|algeria", p.strip(), re.I)]
+    parts = [p for p in parts if not p.lower().startswith(("daïra", "daira"))] or parts
+    return ", ".join(dict.fromkeys([parts[0], parts[-1]])) if parts else "Algeria"
+
+
+def emploitic_job_url(job: dict, page_html: str = "") -> str:
+    """The job's page: the link Emploitic itself renders, else the same pattern rebuilt:
+    /entreprises/<company>/offres-d-emploi/<sector>/<alias> (anonymous posts: no company part)."""
+    alias = job.get("alias") or ""
+    if not alias:
+        return ""
+    m = re.search(r'href="((?:/entreprises/[a-z0-9-]+)?/offres-d-emploi/[a-z0-9-]+/' + re.escape(alias) + r')"', page_html)
+    if m:
+        return "https://emploitic.com" + m.group(1)
+    company = job.get("company") or {}
+    sector = _slug((company.get("sector") or {}).get("label") or "")
+    if not sector:
+        return ""
+    prefix = "" if job.get("isAnonymous") or not company.get("alias") else f"/entreprises/{company['alias']}"
+    return f"https://emploitic.com{prefix}/offres-d-emploi/{sector}/{alias}"
+
+
+def fetch_emploitic(client: httpx.Client) -> list[RawItem]:
+    """Data / AI jobs in Algeria from Emploitic's public search pages (robots.txt allows them)."""
+    cfg = (_algeria_cfg().get("emploitic") or {})
+    if not cfg.get("enabled"):
+        return []
+    keep = _job_filter()
+    items: list[RawItem] = []
+    seen: set[str] = set()
+    for term in cfg.get("searches", []):
+        try:
+            resp = client.get("https://emploitic.com/offres-d-emploi", params={"search": term})
+            resp.raise_for_status()
+            m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', resp.text, re.S)
+            jobs = (((json.loads(m.group(1)) if m else {}).get("props") or {}).get("pageProps") or {}).get("searchResult", {}).get("data") or []
+            for j in jobs:
+                title = clean_text(j.get("title"), 200)
+                if j.get("id") in seen or not keep(title):
+                    continue
+                seen.add(j.get("id"))
+                url = emploitic_job_url(j, resp.text)
+                company = None if j.get("isAnonymous") else ((j.get("company") or {}).get("name") or None)
+                city = emploitic_city((j.get("location") or [{}])[0].get("label") or "")
+                labels = lambda k: [x.get("label", "") for x in (j.get(k) or [])]
+                mode = j.get("workMode") or ""
+                facts = [
+                    f"{company or 'Confidential company'} — {city}, Algeria. Work mode: {mode or 'not stated'}.",
+                    f"Contract: {', '.join(labels('contractType'))}." if j.get("contractType") else "",
+                    f"Level: {', '.join(labels('jobLevel'))}. Experience: {', '.join(labels('experienceYears'))}." if j.get("jobLevel") else "",
+                    f"Education: {', '.join(labels('educationLevel'))}." if j.get("educationLevel") else "",
+                    clean_text(j.get("description"), 500),
+                ]
+                _make(
+                    items,
+                    title=f"{title} at {company}" if company else title,
+                    url=url,
+                    source="Emploitic",
+                    published_at=_parse_iso(j.get("publishedAt")),
+                    raw_snippet=" ".join(f for f in facts if f),
+                    bucket="C",
+                    category_hint="job",
+                    max_age_hours=cfg.get("max_age_days", 14) * 24,
+                    region="DZ",
+                    known_company=company,
+                    known_location=f"{city}, Algeria",
+                    known_job_level=emploitic_level(labels("jobLevel")),
+                    known_is_remote=True if mode == "remote" else (False if mode == "onsite" else None),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("emploitic %r FAILED: %s", term, exc)
+    log.info("emploitic                 %3d items", len(items))
     return items
 
 
@@ -607,6 +783,8 @@ FETCHERS = {
     "hf_datasets": fetch_hf_datasets,
     "github": fetch_github_repos,
     "kaggle_datasets": fetch_kaggle_datasets,
+    "gdg_algeria": fetch_gdg_algeria,
+    "emploitic": fetch_emploitic,
 }
 
 

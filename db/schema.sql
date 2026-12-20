@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS articles (
 -- Added after launch (idempotent for existing databases).
 ALTER TABLE articles ADD COLUMN IF NOT EXISTS company  TEXT;   -- jobs: hiring company
 ALTER TABLE articles ADD COLUMN IF NOT EXISTS location TEXT;   -- jobs: "Remote (US)", "Berlin or remote", ...
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS region   VARCHAR(8); -- 'DZ' = in / about Algeria (site filter)
+CREATE INDEX IF NOT EXISTS idx_articles_region ON articles (region) WHERE region IS NOT NULL;
 UPDATE articles SET job_level = 'entry' WHERE job_level = 'junior';
 
 CREATE INDEX IF NOT EXISTS idx_articles_edition   ON articles (edition_id);

@@ -23,6 +23,7 @@ export type Article = {
   job_level: string | null; // 'internship' | 'entry' | 'mid' | 'senior'
   company: string | null;
   location: string | null;
+  region: string | null; // 'DZ' = in / about Algeria
   posted_on: string | null; // YYYY-MM-DD, when the source published it
   edition_date: string; // YYYY-MM-DD
 };
@@ -43,7 +44,7 @@ const ARTICLE_COLUMNS = `
   coalesce(a.tags, '{}') AS tags,
   coalesce(a.related_urls, '{}') AS related_urls,
   to_char(a.event_start AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS event_start,
-  a.event_timezone, a.is_remote, a.event_format, a.job_level, a.company, a.location,
+  a.event_timezone, a.is_remote, a.event_format, a.job_level, a.company, a.location, a.region,
   to_char(a.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS posted_on,
   to_char(e.edition_date, 'YYYY-MM-DD') AS edition_date`;
 
@@ -100,13 +101,24 @@ export const JOB_BOARD_DAYS = 14;
  * found: hackathons until their deadline, events until they happen, jobs for two weeks.
  * (Past editions keep showing just their own stories.)
  */
-export async function getLiveBoards(): Promise<{ hackathons: Article[]; jobs: Article[]; webinars: Article[] }> {
+export type Boards = { hackathons: Article[]; jobs: Article[]; webinars: Article[] };
+
+/** Regions the site can filter opportunities by (a fixed list: never interpolate user input). */
+export const REGIONS = { dz: { code: "DZ", label: "Algeria", adjective: "Algerian" } } as const;
+export type RegionKey = keyof typeof REGIONS;
+
+export function parseRegion(value: string | string[] | undefined): RegionKey | undefined {
+  return typeof value === "string" && value in REGIONS ? (value as RegionKey) : undefined;
+}
+
+export async function getLiveBoards(region?: RegionKey): Promise<Boards> {
   await connection();
   const db = sql();
   const today = todayUTC();
+  const only = region ? ` AND a.region = '${REGIONS[region].code}'` : "";
   const q = (where: string, order: string, limit: number, params: unknown[]) =>
     db.unsafe<Article[]>(
-      `SELECT ${ARTICLE_COLUMNS} FROM articles a JOIN editions e ON e.id = a.edition_id WHERE ${where} ORDER BY ${order} LIMIT ${limit}`,
+      `SELECT ${ARTICLE_COLUMNS} FROM articles a JOIN editions e ON e.id = a.edition_id WHERE ${where}${only} ORDER BY ${order} LIMIT ${limit}`,
       params as never[],
     );
   const [hackathons, jobs, webinars] = await Promise.all([

@@ -1,5 +1,15 @@
 import Link from "next/link";
-import { getEdition, getEditionNav, getLiveBoards, getRecentResearch, getUrgentDeadlines, todayUTC, type Article } from "@/lib/data";
+import {
+  getEdition,
+  getEditionNav,
+  getLiveBoards,
+  getRecentResearch,
+  getUrgentDeadlines,
+  REGIONS,
+  todayUTC,
+  type Article,
+  type RegionKey,
+} from "@/lib/data";
 import { longDate } from "@/lib/format";
 import ArticleCard, { type Stamp } from "./ArticleCard";
 import DeadlineBanner from "./DeadlineBanner";
@@ -8,6 +18,7 @@ import JobsSection from "./JobsSection";
 import Masthead, { type IndexEntry } from "./Masthead";
 import Section, { EmptyNote, StoryGrid, type Tone } from "./Section";
 import { pullQuotesFor } from "./PullQuote";
+import RegionFilter from "./RegionFilter";
 import WebinarList from "./WebinarList";
 
 /** On today's page, top research up to this many stories with the week's best (dated). */
@@ -21,13 +32,15 @@ const MIN_RESEARCH = 6;
  * boards (still open / recent), and thin research is topped up with the week's best. Anything
  * found today is badged "New". A past edition (`date`) shows exactly what that day published.
  */
-export default async function EditionView({ date }: { date?: string }) {
+export default async function EditionView({ date, where }: { date?: string; where?: RegionKey }) {
   const live = !date;
-  const [result, nav, urgent, boards] = await Promise.all([
+  // Today's page: the boards for the chosen place, plus the Algeria boards for the switch's count.
+  const [result, nav, urgent, boards, dzBoards] = await Promise.all([
     getEdition(date),
     getEditionNav(),
     getUrgentDeadlines(7),
-    live ? getLiveBoards() : Promise.resolve(null),
+    live ? getLiveBoards(where) : Promise.resolve(null),
+    live && !where ? getLiveBoards("dz") : Promise.resolve(null),
   ]);
   const today = todayUTC();
 
@@ -44,6 +57,14 @@ export default async function EditionView({ date }: { date?: string }) {
   }
   const onFront = new Set(front.map((a) => a.id));
   const by = (c: Article["category"]) => articles.filter((a) => a.category === c && !onFront.has(a.id));
+  // Past editions filter their own opportunities; today's page asked the database already.
+  const inPlace = (items: Article[]) => (where && !live ? items.filter((a) => a.region === REGIONS[where].code) : items);
+  const OPPORTUNITIES = ["hackathon", "job", "webinar"] as const;
+  const regionCount = live
+    ? where
+      ? boards!.hackathons.length + boards!.jobs.length + boards!.webinars.length
+      : dzBoards!.hackathons.length + dzBoards!.jobs.length + dzBoards!.webinars.length
+    : articles.filter((a) => (OPPORTUNITIES as readonly string[]).includes(a.category) && a.region === "DZ").length;
 
   const sections: { id: string; label: string; title: string; tone: Tone; items: Article[]; body: React.ReactNode }[] = [];
   const add = (id: string, label: string, title: string, tone: Tone, items: Article[], body: (items: Article[]) => React.ReactNode) => {
@@ -67,13 +88,20 @@ export default async function EditionView({ date }: { date?: string }) {
 
   add("research", "Research", "Research & Deep Dives", "research", research, (items) => columns(items, researchHasOlder));
   add("resources", "Tools", "Tools & Resources", "resource", by("resource"), (items) => columns(items));
+  const firstOpportunity = sections.length;
   add("hackathons", "Hackathons", "Hackathons & Competitions", "hackathon",
-    boards ? boards.hackathons : by("hackathon").sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999")),
+    boards ? boards.hackathons : inPlace(by("hackathon")).sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999")),
     (items) => columns(items, live));
-  add("jobs", "Jobs", "Jobs", "job", boards ? boards.jobs : by("job"),
+  add("jobs", "Jobs", "Jobs", "job", boards ? boards.jobs : inPlace(by("job")),
     (items) => <JobsSection jobs={items} today={today} newOn={live ? edition.edition_date : undefined} />);
-  add("webinars", "Events", "Webinars & Events", "webinar", boards ? boards.webinars : by("webinar"),
+  add("webinars", "Events", where ? "Events" : "Webinars & Events", "webinar", boards ? boards.webinars : inPlace(by("webinar")),
     (items) => <WebinarList events={items} today={today} />);
+  const hasOpportunities = sections.length > firstOpportunity;
+  // The switch shows whenever there's something Algerian to see (or the filter is on).
+  const showFilter = Boolean(where) || regionCount > 0;
+  const filter = showFilter && (
+    <RegionFilter basePath={live ? "/" : `/edition/${edition.edition_date}`} active={where} counts={{ dz: regionCount }} />
+  );
 
   const index: IndexEntry[] = [
     ...(front.length ? [{ id: "front", label: "Front page", count: front.length }] : []),
@@ -91,11 +119,22 @@ export default async function EditionView({ date }: { date?: string }) {
       />
       <DeadlineBanner articles={urgent} today={today} />
       <FrontPageHero articles={front} today={today} />
-      {sections.map((s) => (
-        <Section key={s.id} id={s.id} tone={s.tone} title={s.title} count={s.items.length}>
-          {s.body}
-        </Section>
+      {sections.map((s, i) => (
+        <div key={s.id} className="contents">
+          {i === firstOpportunity && filter}
+          <Section id={s.id} tone={s.tone} title={s.title} count={s.items.length}>
+            {s.body}
+          </Section>
+        </div>
       ))}
+      {!hasOpportunities && filter}
+      {where && !hasOpportunities && (
+        <div className="mt-6">
+          <EmptyNote>
+            No {REGIONS[where].adjective} hackathons, jobs or events {live ? "open right now" : "in this edition"}.
+          </EmptyNote>
+        </div>
+      )}
       {articles.length === 0 && <EmptyNote>No stories cleared the bar in this edition.</EmptyNote>}
     </>
   );
