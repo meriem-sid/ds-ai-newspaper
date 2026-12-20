@@ -5,6 +5,12 @@ import { useRef } from "react";
 type Props = {
   puzzle: string;
   cells: string;
+  /** Pencil marks per cell: bit d set = digit d noted (1..9). */
+  notes: number[];
+  notesMode: boolean;
+  onToggleNotesMode: () => void;
+  /** Toggle pencil mark `digit` in cell `i`. */
+  onNote: (i: number, digit: number) => void;
   conflicts: Set<number>;
   selected: number | null;
   onSelect: (i: number) => void;
@@ -12,15 +18,31 @@ type Props = {
   locked: boolean;
 };
 
+const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
 const N = 9;
 
-export default function SudokuBoard({ puzzle, cells, conflicts, selected, onSelect, onSet, locked }: Props) {
+export default function SudokuBoard({
+  puzzle,
+  cells,
+  notes,
+  notesMode,
+  onToggleNotesMode,
+  onNote,
+  conflicts,
+  selected,
+  onSelect,
+  onSet,
+  locked,
+}: Props) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const focus = (i: number) => {
     onSelect(i);
     refs.current[i]?.focus();
   };
   const selectedValue = selected !== null && cells[selected] !== "0" ? cells[selected] : null;
+  // A digit from the keyboard or the pad: a pencil mark in notes mode, otherwise the answer.
+  const enter = (i: number, d: string) => (notesMode ? onNote(i, Number(d)) : onSet(i, d));
 
   const onKey = (e: React.KeyboardEvent, i: number) => {
     const r = Math.floor(i / N), c = i % N;
@@ -34,7 +56,9 @@ export default function SudokuBoard({ puzzle, cells, conflicts, selected, onSele
       e.preventDefault();
       focus(moves[e.key]);
     } else if (/^[1-9]$/.test(e.key)) {
-      onSet(i, e.key);
+      enter(i, e.key);
+    } else if (e.key === "n" || e.key === "N") {
+      onToggleNotesMode();
     } else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") {
       onSet(i, "0");
     }
@@ -62,7 +86,9 @@ export default function SudokuBoard({ puzzle, cells, conflicts, selected, onSele
               }}
               type="button"
               role="gridcell"
-              aria-label={`Row ${r + 1}, column ${c + 1}: ${v === "0" ? "empty" : v}${given ? " (given)" : ""}`}
+              aria-label={`Row ${r + 1}, column ${c + 1}: ${
+                v !== "0" ? v : notes[i] ? `notes ${DIGITS.filter((d) => notes[i] & (1 << Number(d))).join(" ")}` : "empty"
+              }${given ? " (given)" : ""}`}
               aria-selected={isSel}
               onClick={() => onSelect(i)}
               onKeyDown={(e) => onKey(e, i)}
@@ -75,7 +101,24 @@ export default function SudokuBoard({ puzzle, cells, conflicts, selected, onSele
                 locked ? "cursor-default" : "cursor-pointer",
               ].join(" ")}
             >
-              {v === "0" ? "" : v}
+              {v !== "0" ? (
+                v
+              ) : notes[i] ? (
+                <span aria-hidden className="grid h-full w-full grid-cols-3 grid-rows-3 p-[6%]">
+                  {DIGITS.map((d) => (
+                    <span
+                      key={d}
+                      className={`flex items-center justify-center text-[clamp(0.55rem,2.3vw,0.72rem)] font-medium leading-none ${
+                        d === selectedValue ? "rounded-sm bg-link/25 text-ink" : "text-muted"
+                      }`}
+                    >
+                      {notes[i] & (1 << Number(d)) ? d : ""}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                ""
+              )}
             </button>
           );
         })}
@@ -84,13 +127,15 @@ export default function SudokuBoard({ puzzle, cells, conflicts, selected, onSele
       {/* On-screen number pad (phones have no keyboard for a grid of buttons). */}
       {!locked && (
         <div className="mx-auto mt-4 grid max-w-[30rem] grid-cols-10 gap-1.5" aria-label="Number pad">
-          {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+          {DIGITS.map((d) => (
             <button
               key={d}
               type="button"
               disabled={selected === null}
-              onClick={() => selected !== null && onSet(selected, d)}
-              className="aspect-square rounded-md border border-rule bg-surface font-sans text-[1.05rem] font-medium text-ink transition-colors hover:bg-chip disabled:opacity-40"
+              onClick={() => selected !== null && enter(selected, d)}
+              className={`aspect-square rounded-md border font-sans transition-colors hover:bg-chip disabled:opacity-40 ${
+                notesMode ? "border-link/50 bg-surface text-[0.85rem] text-link" : "border-rule bg-surface text-[1.05rem] font-medium text-ink"
+              }`}
             >
               {d}
             </button>
@@ -103,6 +148,20 @@ export default function SudokuBoard({ puzzle, cells, conflicts, selected, onSele
             className="aspect-square rounded-md border border-rule bg-surface font-sans text-[0.9rem] text-muted transition-colors hover:bg-chip disabled:opacity-40"
           >
             ⌫
+          </button>
+        </div>
+      )}
+      {!locked && (
+        <div className="mx-auto mt-2 flex max-w-[30rem] justify-center">
+          <button
+            type="button"
+            aria-pressed={notesMode}
+            onClick={onToggleNotesMode}
+            className={`rounded-full border px-4 py-1.5 font-sans text-[0.85rem] font-medium transition-colors ${
+              notesMode ? "border-link bg-link text-paper" : "border-rule text-muted hover:text-ink"
+            }`}
+          >
+            ✎ Notes {notesMode ? "on" : "off"}
           </button>
         </div>
       )}
