@@ -112,10 +112,6 @@ export type Boards = { hackathons: Article[]; jobs: Article[]; webinars: Article
 export const REGIONS = { dz: { code: "DZ", label: "Algeria", adjective: "Algerian" } } as const;
 export type RegionKey = keyof typeof REGIONS;
 
-export function parseRegion(value: string | string[] | undefined): RegionKey | undefined {
-  return typeof value === "string" && value in REGIONS ? (value as RegionKey) : undefined;
-}
-
 export async function getLiveBoards(region?: RegionKey, desk: DeskKey = "ds"): Promise<Boards> {
   await connection();
   const db = sql();

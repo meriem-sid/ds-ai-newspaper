@@ -48,11 +48,25 @@ def _client() -> httpx.Client:
     )
 
 
+# Strict "this story is about Algeria" test for items from general sources: the country or
+# capital named outright, or an Algerian (.dz) website. City names alone are too ambiguous
+# outside Algeria-specific searches ("Constantine", "Oran"), so they aren't used here.
+ALGERIA_STRICT_RE = re.compile(r"\b(alg[eé]ri[ea]n?s?|alg[eé]rienn?e?s?|algiers|alger)\b|الجزائر", re.IGNORECASE)
+
+
+def mentions_algeria(url: str, *texts: str | None) -> bool:
+    host = re.sub(r"^https?://", "", url or "").split("/")[0].lower()
+    return host.endswith(".dz") or any(ALGERIA_STRICT_RE.search(t or "") for t in texts)
+
+
 def _make(items: list[RawItem], **kwargs) -> None:
-    """Build a RawItem, silently dropping anything with an invalid URL/title."""
+    """Build a RawItem, silently dropping anything with an invalid URL/title.
+    Any item that is about Algeria is tagged region "DZ" (for the site's Algeria filter)."""
     try:
         if not kwargs.get("title"):
             return
+        if not kwargs.get("region") and mentions_algeria(kwargs.get("url", ""), kwargs.get("title"), kwargs.get("raw_snippet")):
+            kwargs["region"] = "DZ"
         items.append(RawItem(**kwargs))
     except ValidationError:
         log.debug("dropped invalid item: %s", kwargs.get("url"))

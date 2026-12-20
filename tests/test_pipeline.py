@@ -546,3 +546,14 @@ def test_use_desk_swaps_sources_in_place_and_editor_brief():
     assert cfg_mod.DESK == "ds" and "cs.CR" not in SOURCES["arxiv"]["categories"]
     assert ed_mod.desk_system_prompt() == ed_mod.SYSTEM_PROMPT
     assert ed_mod.desk_group_rule("job") == ed_mod.GROUP_RULES["job"]
+
+
+def test_any_source_tags_algeria_strictly():
+    from pipeline.ingest import _make
+    items = []
+    _make(items, title="Algerian startup releases Arabic-Darija speech model", url="https://example.com/a", source="X", bucket="A", raw_snippet="")
+    _make(items, title="New paper", url="https://www.univ-alger.dz/paper", source="X", bucket="A", raw_snippet="")
+    _make(items, title="Hackathon", url="https://example.com/h", source="X", bucket="A", raw_snippet="Teams from Morocco, Tunisia and Algérie")
+    _make(items, title="Constantine Smith joins OpenAI", url="https://example.com/c", source="X", bucket="A", raw_snippet="Oran-based? no")
+    _make(items, title="Faster algorithms for sorting", url="https://example.com/s", source="X", bucket="A", raw_snippet="algorithmic")
+    assert [i.region for i in items] == ["DZ", "DZ", "DZ", None, None]
