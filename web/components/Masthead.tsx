@@ -74,6 +74,10 @@ export default function Masthead({
             ·{" "}
             <Link href="/games/binary" className="underline decoration-1 underline-offset-2 hover:opacity-80">
               Binary Grid
+            </Link>{" "}
+            ·{" "}
+            <Link href="/games/keyword" className="underline decoration-1 underline-offset-2 hover:opacity-80">
+              Keyword
             </Link>
           </span>
         </Ear>

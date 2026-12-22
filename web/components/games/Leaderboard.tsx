@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { GameId } from "@/lib/games";
 
-type Row = { rank: number; nickname: string; seconds: number };
+type Row = { rank: number; nickname: string; seconds: number; guesses: number | null };
 type Data = { top: Row[]; you: Row | null; total: number };
 
 function fmt(total: number) {
@@ -44,7 +44,7 @@ export default function Leaderboard({ game, date, version }: { game: GameId; dat
       ) : !data ? (
         <p className="mt-3 font-sans text-[0.875rem] text-muted">Loading…</p>
       ) : data.top.length === 0 ? (
-        <p className="mt-3 font-sans text-[0.875rem] text-muted">No times yet. Be the first to solve it.</p>
+        <p className="mt-3 font-sans text-[0.875rem] text-muted">No results yet. Be the first to solve it.</p>
       ) : (
         <ol className="mt-3 divide-y divide-rule border-y border-rule font-sans text-[0.9rem]">
           {data.top.map((r, i) => {
@@ -56,6 +56,7 @@ export default function Leaderboard({ game, date, version }: { game: GameId; dat
                   {r.nickname}
                   {isYou && <span className="ml-1.5 text-[0.75rem] font-normal text-muted">(you)</span>}
                 </span>
+                {r.guesses !== null && <span className="tabular-nums text-muted">{r.guesses}/6</span>}
                 <span className="tabular-nums">{fmt(r.seconds)}</span>
               </li>
             );
@@ -64,7 +65,8 @@ export default function Leaderboard({ game, date, version }: { game: GameId; dat
       )}
       {data?.you && !youInTop && (
         <p className="mt-2 font-sans text-[0.85rem] text-muted">
-          You: #{data.you.rank} · {fmt(data.you.seconds)}
+          You: #{data.you.rank} · {data.you.guesses !== null && `${data.you.guesses}/6 · `}
+          {fmt(data.you.seconds)}
         </p>
       )}
       {data && data.total > 0 && (

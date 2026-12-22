@@ -64,7 +64,7 @@ export default function ScoreForm(props: {
   return (
     <form onSubmit={submit} className="mt-3 flex flex-wrap items-center gap-2 font-sans">
       <label htmlFor="nickname" className="text-[0.875rem] text-text">
-        Post your time as
+        Post your {props.game === "keyword" ? "result" : "time"} as
       </label>
       <input
         id="nickname"

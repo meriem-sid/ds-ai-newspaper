@@ -7,8 +7,8 @@ export const metadata = { title: "Games · The Data Science & AI Newspaper" };
 export default function GamesPage() {
   return (
     <>
-      <PageHeader title="Games" subtitle="A new Sudoku and Binary Grid every day at 00:00 UTC. Everyone gets the same puzzles — post your time to the daily leaderboard." />
-      <div className="grid gap-6 md:grid-cols-2">
+      <PageHeader title="Games" subtitle="A new Sudoku, Binary Grid and Keyword every day at 00:00 UTC. Everyone gets the same puzzles — post your result to the daily leaderboard." />
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {Object.values(GAMES).map((g) => (
           <Link
             key={g.id}

@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GAMES, type GameId } from "@/lib/games";
+
+/** The grid puzzles (Keyword has its own component, WordGame). */
+type GridGameId = Exclude<GameId, "keyword">;
 import { binaryConflicts } from "@/lib/games/binary";
 import { sudokuConflicts } from "@/lib/games/sudoku";
 import BinaryBoard from "./BinaryBoard";
@@ -17,11 +20,11 @@ type Saved = { cells: string; seconds: number; solved: boolean; posted: boolean;
 
 const EMPTY = { sudoku: "0", binary: "." } as const;
 
-function storageKey(game: GameId, date: string) {
+function storageKey(game: GridGameId, date: string) {
   return `puzzle:${game}:${date}`;
 }
 
-function loadSaved(game: GameId, date: string, puzzle: string): Saved {
+function loadSaved(game: GridGameId, date: string, puzzle: string): Saved {
   try {
     const raw = localStorage.getItem(storageKey(game, date));
     if (raw) {
@@ -55,7 +58,7 @@ export function formatTime(total: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export default function PuzzleGame({ game, date }: { game: GameId; date: string }) {
+export default function PuzzleGame({ game, date }: { game: GridGameId; date: string }) {
   const def = GAMES[game];
   const { puzzle, solution } = useMemo(() => def.daily(date), [def, date]);
   const [state, setState] = useState<Saved>(() => loadSaved(game, date, puzzle));

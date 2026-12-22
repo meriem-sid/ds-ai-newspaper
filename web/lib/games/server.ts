@@ -1,5 +1,6 @@
 import "server-only";
 import { GAMES, MAX_SECONDS, isGameId, puzzleDateUTC, type GameId } from "./index";
+import { isWinningRun } from "./keyword";
 
 export { visitorHash } from "@/lib/visitor";
 
@@ -19,7 +20,7 @@ export function acceptableDate(date: unknown): date is string {
   return date === today || date === yesterday;
 }
 
-export type Submission = { game: GameId; date: string; nickname: string; seconds: number };
+export type Submission = { game: GameId; date: string; nickname: string; seconds: number; guesses: number | null };
 
 /** Validate a score: real game, recent date, a correct solution, a plausible time, a clean nickname. */
 export function validateSubmission(body: unknown): { ok: true; value: Submission } | { ok: false; error: string } {
@@ -28,7 +29,13 @@ export function validateSubmission(body: unknown): { ok: true; value: Submission
   if (typeof b.game !== "string" || !isGameId(b.game)) return { ok: false, error: "Unknown game." };
   const game = GAMES[b.game];
   if (!acceptableDate(b.date)) return { ok: false, error: "That puzzle is no longer open for the leaderboard." };
-  if (typeof b.solution !== "string" || b.solution !== game.daily(b.date).solution) {
+  let guesses: number | null = null;
+  if (b.game === "keyword") {
+    // The solution is the list of guesses ("CRANE,TOKEN"): every one a real word, ending on the answer.
+    const list = typeof b.solution === "string" ? b.solution.toUpperCase().split(",") : [];
+    if (!isWinningRun(list, game.daily(b.date).solution)) return { ok: false, error: "Those guesses don't solve today's word." };
+    guesses = list.length;
+  } else if (typeof b.solution !== "string" || b.solution !== game.daily(b.date).solution) {
     return { ok: false, error: "That grid isn't the solution." };
   }
   const seconds = Number(b.seconds);
@@ -37,5 +44,5 @@ export function validateSubmission(body: unknown): { ok: true; value: Submission
   }
   const nickname = cleanNickname(b.nickname);
   if (!nickname) return { ok: false, error: "Nicknames are 2–20 letters, digits, spaces, dots, dashes or underscores." };
-  return { ok: true, value: { game: b.game, date: b.date, nickname, seconds } };
+  return { ok: true, value: { game: b.game, date: b.date, nickname, seconds, guesses } };
 }

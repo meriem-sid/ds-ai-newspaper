@@ -4,8 +4,9 @@ import { validateSubmission, visitorHash } from "@/lib/games/server";
 
 /**
  * POST /api/games/score  { game, date, solution, seconds, nickname }
- * The server regenerates the day's puzzle and only accepts the correct solution.
- * One entry per visitor per puzzle per day (first solve counts).
+ * The server regenerates the day's puzzle and only accepts the correct solution
+ * (for Keyword: the list of guesses, which must end on the day's word).
+ * One entry per visitor per puzzle per day (first solve counts). Keyword ranks by guesses, then time.
  */
 export async function POST(request: NextRequest) {
   const raw = await request.text();
@@ -19,12 +20,12 @@ export async function POST(request: NextRequest) {
 
   const check = validateSubmission(body);
   if (!check.ok) return NextResponse.json({ error: check.error }, { status: 422 });
-  const { game, date, nickname, seconds } = check.value;
+  const { game, date, nickname, seconds, guesses } = check.value;
 
   const db = sql();
   const inserted = await db`
-    INSERT INTO game_scores (game, puzzle_date, nickname, seconds, ip_hash)
-    VALUES (${game}, ${date}, ${nickname}, ${seconds}, ${visitorHash(request)})
+    INSERT INTO game_scores (game, puzzle_date, nickname, seconds, guesses, ip_hash)
+    VALUES (${game}, ${date}, ${nickname}, ${seconds}, ${guesses}, ${visitorHash(request)})
     ON CONFLICT (game, puzzle_date, ip_hash) DO NOTHING
     RETURNING id`;
   if (inserted.length === 0) {
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
   }
   const [{ rank }] = await db<{ rank: number }[]>`
     SELECT COUNT(*)::int + 1 AS rank FROM game_scores
-    WHERE game = ${game} AND puzzle_date = ${date} AND seconds < ${seconds}`;
+    WHERE game = ${game} AND puzzle_date = ${date}
+      AND (COALESCE(guesses, 0), seconds) < (${guesses ?? 0}, ${seconds})`;
   return NextResponse.json({ ok: true, rank }, { status: 201 });
 }

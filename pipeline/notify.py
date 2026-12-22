@@ -184,7 +184,7 @@ def build_briefing(edition: Edition, deadlines: list[Article], web_url: str, edi
             t.append(f"- {a.title} — {date.fromisoformat(a.deadline).strftime('%d %b')}: {a.url}")
     if counts:
         t += ["", "ALSO IN THIS EDITION: " + " · ".join(f"{n} {label}" for label, _, n in counts)]
-    t += ["", f"Read the full edition: {edition_url}", f"Today's puzzles (Sudoku, Binary Grid): {web}/games",
+    t += ["", f"Read the full edition: {edition_url}", f"Today's puzzles (Sudoku, Binary Grid, Keyword): {web}/games",
           "", f"Unsubscribe: {UNSUB_PLACEHOLDER}"]
     text = "\n".join(t)
 
@@ -217,7 +217,7 @@ def build_briefing(edition: Edition, deadlines: list[Article], web_url: str, edi
 {f'<tr><td style="padding:16px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1e6e3;border-radius:6px"><tr><td style="padding:12px 16px"><div style="font:700 13px Arial,sans-serif;color:#8e2a20;letter-spacing:.08em;text-transform:uppercase">Closing within {DEADLINE_DAYS} days</div><table role="presentation" width="100%">{deadline_rows}</table></td></tr></table></td></tr>' if deadlines else ""}
 {f'<tr><td style="padding:18px 28px 0;font:14px/1.6 Arial,sans-serif;color:#333">Also in this edition: {sections}</td></tr>' if counts else ""}
 <tr><td style="padding:22px 28px 6px"><a href="{html.escape(edition_url, quote=True)}" style="display:inline-block;background:#1d1d1d;color:#f6f6f4;text-decoration:none;font:600 15px Arial,sans-serif;padding:12px 20px;border-radius:6px">Read the full edition →</a></td></tr>
-<tr><td style="padding:10px 28px 24px;font:14px/1.6 Arial,sans-serif;color:#333">🧩 Today's puzzles: {link(f"{web}/games/sudoku", "Sudoku")} · {link(f"{web}/games/binary", "Binary Grid")}</td></tr>
+<tr><td style="padding:10px 28px 24px;font:14px/1.6 Arial,sans-serif;color:#333">🧩 Today's puzzles: {link(f"{web}/games/sudoku", "Sudoku")} · {link(f"{web}/games/binary", "Binary Grid")} · {link(f"{web}/games/keyword", "Keyword")}</td></tr>
 <tr><td style="padding:16px 28px 24px;border-top:1px solid #e3e3df;font:12px/1.6 Arial,sans-serif;color:#8a8a86">You're getting this because you subscribed at {link(web, web.split("//")[-1], "color:#8a8a86")}.
 <a href="{UNSUB_PLACEHOLDER}" style="color:#8a8a86">Unsubscribe</a> anytime, in one click.</td></tr>
 </table></td></tr></table></body></html>"""

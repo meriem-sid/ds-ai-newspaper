@@ -69,7 +69,7 @@ CREATE INDEX IF NOT EXISTS idx_seen_items_seen_at ON seen_items (seen_at);
 -- per day: visitors are identified by a salted SHA-256 of their IP, never the IP itself.
 CREATE TABLE IF NOT EXISTS game_scores (
     id          SERIAL PRIMARY KEY,
-    game        VARCHAR(20) NOT NULL,          -- 'sudoku' | 'binary'
+    game        VARCHAR(20) NOT NULL,          -- 'sudoku' | 'binary' | 'keyword'
     puzzle_date DATE NOT NULL,
     nickname    VARCHAR(20) NOT NULL,
     seconds     INT NOT NULL CHECK (seconds > 0),
@@ -126,3 +126,6 @@ BEGIN
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_editions_desk_date ON editions (desk, edition_date DESC);
+
+-- Keyword (word game) ranks by number of guesses, then time. NULL for the grid puzzles.
+ALTER TABLE game_scores ADD COLUMN IF NOT EXISTS guesses SMALLINT CHECK (guesses BETWEEN 1 AND 6);
